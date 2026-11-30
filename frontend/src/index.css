@@ -167,7 +167,7 @@ body::before {
   content: "";
   position: fixed;
   inset: 0;
-  background: url(./assets/gc.png) center center no-repeat;
+  background: url(./assets/giostex-logo.jpeg) center center no-repeat;
   background-size: min(240px, 45vw);
   filter: blur(2.5px);
   z-index: -1;

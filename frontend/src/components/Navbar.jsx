@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import chatImg from '../assets/chat.jpeg';
+import chatImg from '../assets/giostex-logo.jpeg';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -107,8 +107,8 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
     <nav className="navbar fb-navbar">
       {/* 1. Facebook Left: Logo & Search */}
       <div className="fb-nav-left">
-        <Link to="/home" className="fb-brand" title="Giochat Home">
-          <img className="fb-logo" src={chatImg} alt="Giochat" />
+        <Link to="/home" className="fb-brand" title="GioStex Home">
+          <img className="fb-logo" src={chatImg} alt="GioStex" />
         </Link>
 
         {user && (
@@ -117,7 +117,7 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
             <input
               type="text"
               className="fb-search-input"
-              placeholder={t('search') || 'Search Giochat...'}
+              placeholder={t('search') || 'Search GioStex...'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Search"
@@ -322,7 +322,7 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
         <AiAssistantModal
           isOpen={showAiModal}
           onClose={() => setShowAiModal(false)}
-          chatPartnerName={user?.displayName || 'Giochat'}
+          chatPartnerName={user?.displayName || 'GioStex'}
           preferredLanguage={user?.preferredLanguage || language || 'en'}
         />
       )}

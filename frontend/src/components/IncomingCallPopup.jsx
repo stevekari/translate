@@ -17,7 +17,7 @@ export default function IncomingCallPopup({ call, onAccept, onDecline }) {
         const title = videoCall ? 'Incoming Messenger Video Call' : 'Incoming Messenger Audio Call';
         new Notification(title, {
           body: `${callerName} is calling you on Messenger`,
-          icon: '/favicon.svg',
+          icon: '/gc.png',
           tag: `call-${call.callId}`,
           renotify: true,
         });

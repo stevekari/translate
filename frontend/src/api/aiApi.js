@@ -180,7 +180,7 @@ function getConciseFallback(question, context) {
       : `Short friendly reply: "Thanks for reaching out! Let's catch up soon."`;
   }
   if (q.includes('who are you')) {
-    return "I am GioAI, your intelligent multicultural AI assistant built into GioChat.";
+    return "I am GioAI, your intelligent multicultural AI assistant built into GioStex.";
   }
   return `Answer: "${question}" has been recorded. For instant real-time live answers, ensure an active network connection.`;
 }

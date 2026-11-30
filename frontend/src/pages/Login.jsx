@@ -3,7 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { login } from '../api/authApi';
 import { useLanguage } from '../contexts/LanguageContext';
 import GoogleSignInButton from '../components/GoogleSignInButton';
-import gcLogo from '../assets/gc.png';
+import gcLogo from '../assets/giostex-logo.jpeg';
 
 export default function Login({ onLogin }) {
   const [username, setUsername] = useState('');
@@ -46,8 +46,8 @@ export default function Login({ onLogin }) {
     <div className="auth-page">
       <form className="auth-card" onSubmit={handleSubmit}>
         <div className="auth-header">
-          <img src={gcLogo} alt="Giochat" className="auth-logo" />
-          <h1>Welcome to Giochat 👋</h1>
+          <img src={gcLogo} alt="GioStex" className="auth-logo" />
+          <h1>Welcome to GioStex 👋</h1>
           <p className="auth-sub">Connect, share your moments &amp; chat with friends worldwide</p>
         </div>
 

@@ -5,7 +5,7 @@ import { uploadMedia } from '../api/mediaApi';
 import { useLanguage } from '../contexts/LanguageContext';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 import PasswordStrengthMeter, { evaluatePasswordStrength } from '../components/PasswordStrengthMeter';
-import gcLogo from '../assets/gc.png';
+import gcLogo from '../assets/giostex-logo.jpeg';
 
 export default function Register({ onLogin }) {
   const [name, setName] = useState('');
@@ -92,7 +92,7 @@ export default function Register({ onLogin }) {
     const cleanEmail = email.toLowerCase().trim();
     const emailPrefix = cleanEmail.includes('@') ? cleanEmail.split('@')[0] : cleanEmail;
     if (cleanEmail && (password.toLowerCase().includes(cleanEmail) || (emailPrefix.length >= 3 && password.toLowerCase().includes(emailPrefix)))) {
-      setError('For your security, your password must NOT contain your email address or email name. Please create a unique password for Giochat.');
+      setError('For your security, your password must NOT contain your email address or email name. Please create a unique password for GioStex.');
       return;
     }
 
@@ -114,7 +114,7 @@ export default function Register({ onLogin }) {
         window.dispatchEvent(
           new CustomEvent('giochat-notification', {
             detail: {
-              title: 'Welcome Back to Giochat! 🎉',
+              title: 'Welcome Back to GioStex! 🎉',
               content: response.welcomeBackMessage || 'We detected you previously had an account with us that was deleted. We are thrilled to welcome you back!',
               type: 'welcome',
             },
@@ -146,7 +146,7 @@ export default function Register({ onLogin }) {
       window.dispatchEvent(
         new CustomEvent('giochat-notification', {
           detail: {
-            title: 'Welcome Back to Giochat! 🎉',
+            title: 'Welcome Back to GioStex! 🎉',
             content: response.welcomeBackMessage || 'We detected you previously had an account with us that was deleted. We are thrilled to welcome you back!',
             type: 'welcome',
           },
@@ -166,8 +166,8 @@ export default function Register({ onLogin }) {
     <div className="auth-page">
       <form className="auth-card" onSubmit={handleSubmit}>
         <div className="auth-header">
-          <img src={gcLogo} alt="Giochat" className="auth-logo" />
-          <h1>Welcome to Giochat 👋</h1>
+          <img src={gcLogo} alt="GioStex" className="auth-logo" />
+          <h1>Welcome to GioStex 👋</h1>
           <p className="auth-sub">Create your account • Connect &amp; share with friends worldwide</p>
         </div>
 
@@ -289,7 +289,7 @@ export default function Register({ onLogin }) {
           <div className="auth-security-content">
             <strong>Security Alert: Protect Your Account</strong>
             <p>
-              Please create a <strong>new, unique password</strong> for Giochat. Do <strong>NOT</strong> enter your original personal email password (such as your Gmail, Outlook, or Yahoo password). A unique password prevents hackers from compromising your personal email.
+              Please create a <strong>new, unique password</strong> for GioStex. Do <strong>NOT</strong> enter your original personal email password (such as your Gmail, Outlook, or Yahoo password). A unique password prevents hackers from compromising your personal email.
             </p>
           </div>
         </div>
@@ -312,7 +312,7 @@ export default function Register({ onLogin }) {
         )}
 
         <label>
-          {t('password')} <span className="auth-pwd-subtitle">(New password for Giochat only)</span>
+          {t('password')} <span className="auth-pwd-subtitle">(New password for GioStex only)</span>
         </label>
         <div className="pwd-input-wrapper">
           <input

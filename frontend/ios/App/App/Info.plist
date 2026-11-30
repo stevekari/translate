@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Giochat</string>
+        <string>GioStex</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -67,8 +67,8 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Giochat requires camera access for video calling.</string>
+	<string>GioStex requires camera access for video calling.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Giochat requires microphone access for voice and video calling.</string>
+	<string>GioStex requires microphone access for voice and video calling.</string>
 </dict>
 </plist>

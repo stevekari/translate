@@ -510,7 +510,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
       }
 
       const reasonLabelMap = {
-        no_longer_need: "I no longer want to use or need Giochat",
+        no_longer_need: "I no longer want to use or need GioStex",
         privacy_concerns: "Privacy, data, or security concerns",
         technical_issues: "Technical difficulties or call connection issues",
         duplicate_account: "Created another or duplicate account",
@@ -541,7 +541,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
     try {
       const googleUser = await signInWithGoogle();
       const reasonLabelMap = {
-        no_longer_need: "I no longer want to use or need Giochat",
+        no_longer_need: "I no longer want to use or need GioStex",
         privacy_concerns: "Privacy, data, or security concerns",
         technical_issues: "Technical difficulties or call connection issues",
         duplicate_account: "Created another or duplicate account",
@@ -588,7 +588,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
     {
       id: 'appearance',
       title: t('appearance') || 'Appearance & Display',
-      subtitle: 'Dark mode, active status, Giochat App',
+      subtitle: 'Dark mode, active status, GioStex App',
       icon: 'fa-solid fa-palette',
       badgeClass: 'fb-nav-purple',
     },
@@ -748,7 +748,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
               <span className="fb-badge-meta">Accounts Center</span>
               <h1>{t('profile') || 'Personal Details'}</h1>
               <p className="settings-sub">
-                Manage your name, username, bio, and profile avatar across Giochat.
+                Manage your name, username, bio, and profile avatar across GioStex.
               </p>
             </div>
 
@@ -848,7 +848,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                   <span>Delete Account</span>
                 </div>
                 <p style={{ margin: 0, fontSize: '0.84rem', color: '#94a3b8', lineHeight: 1.4 }}>
-                  No longer want to use the Giochat app? You can permanently delete your account and all associated data.
+                  No longer want to use the GioStex app? You can permanently delete your account and all associated data.
                 </p>
               </div>
               <button
@@ -1160,7 +1160,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
             <div className="fb-card-header">
               <h1>{t('appearance')}</h1>
               <p className="settings-sub">
-                Customize visual themes, dark mode, active presence, and install Giochat.
+                Customize visual themes, dark mode, active presence, and install GioStex.
               </p>
             </div>
 
@@ -1209,8 +1209,8 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
 
               <div className="fb-setting-row">
                 <div className="fb-setting-content">
-                  <h4>📱 Giochat App</h4>
-                  <p>Install Giochat on your desktop or mobile device for instant notifications and full-screen experience.</p>
+                  <h4>📱 GioStex App</h4>
+                  <p>Install GioStex on your desktop or mobile device for instant notifications and full-screen experience.</p>
                 </div>
                 <div className="fb-setting-action">
                   {isStandalone ? (
@@ -1424,7 +1424,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                 <i className="fa-solid fa-shield-halved"></i>
               </div>
               <div className="fb-info-text">
-                <strong>How blocking works on Giochat (Telegram & Facebook style):</strong>
+                <strong>How blocking works on GioStex (Telegram & Facebook style):</strong>
                 <p>
                   Once you block someone, that person can no longer send you messages, start video calls, or see your posts. If you delete a friend by mistake, you can always search for their username and reconnect without friction.
                 </p>
@@ -1447,7 +1447,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
             {/* Direct Block User Tool (Facebook Style) */}
             <div className="fb-block-user-picker">
               <span className="fb-block-picker-title">
-                <i className="fa-solid fa-user-slash" style={{ color: '#ef4444' }} /> Block a User on Giochat
+                <i className="fa-solid fa-user-slash" style={{ color: '#ef4444' }} /> Block a User on GioStex
               </span>
               <div className="fb-block-search-field">
                 <i className="fa-solid fa-magnifying-glass" />
@@ -1612,7 +1612,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                     <div>
                       <h3 className="fb-confirm-title">Unblock @{confirmUnblockTarget.username}?</h3>
                       <p className="fb-confirm-desc">
-                        They will be able to send you messages and see your profile again on Giochat.
+                        They will be able to send you messages and see your profile again on GioStex.
                       </p>
                     </div>
                   </div>
@@ -1854,7 +1854,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
               <span className="fb-badge-meta" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444' }}>Danger Zone</span>
               <h1>Delete Account</h1>
               <p className="settings-sub">
-                If you don't want to use Giochat anymore, you can permanently delete your account here.
+                If you don't want to use GioStex anymore, you can permanently delete your account here.
               </p>
             </div>
 
@@ -1887,7 +1887,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
 
             <h2 className="x-delete-main-title">Do you want to delete your account?</h2>
             <p className="x-delete-lead-text">
-              If you no longer want to use the Giochat app, you can delete your account permanently. Your display name, @{username}, profile, chat history, and messages will be completely erased from our servers.
+              If you no longer want to use the GioStex app, you can delete your account permanently. Your display name, @{username}, profile, chat history, and messages will be completely erased from our servers.
             </p>
 
             <div className="x-delete-warning-box">
@@ -1952,7 +1952,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
               </div>
               <h3>Do you want to delete your account?</h3>
               <p>
-                Maybe you clicked this by mistake. Please confirm whether you want to delete your account or keep using Giochat.
+                Maybe you clicked this by mistake. Please confirm whether you want to delete your account or keep using GioStex.
               </p>
             </div>
 
@@ -1991,7 +1991,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                   <i className="fa-solid fa-trash-can"></i>
                   <div>
                     <strong>YES, Delete My Account</strong>
-                    <span>I don't want to use Giochat anymore</span>
+                    <span>I don't want to use GioStex anymore</span>
                   </div>
                 </button>
               </div>
@@ -2007,7 +2007,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
 
                 <div className="delete-reasons-list">
                   {[
-                    { id: 'no_longer_need', label: 'I no longer want to use or need Giochat', icon: 'fa-regular fa-circle-xmark' },
+                    { id: 'no_longer_need', label: 'I no longer want to use or need GioStex', icon: 'fa-regular fa-circle-xmark' },
                     { id: 'privacy_concerns', label: 'Privacy, data, or security concerns', icon: 'fa-solid fa-user-lock' },
                     { id: 'technical_issues', label: 'Audio, video call, or connection issues', icon: 'fa-solid fa-triangle-exclamation' },
                     { id: 'duplicate_account', label: 'Created another or duplicate account', icon: 'fa-solid fa-user-group' },

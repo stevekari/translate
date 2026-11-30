@@ -638,7 +638,7 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
                     <i className="fa-solid fa-wand-magic-sparkles"></i>
                     <span>
                       Translated from <strong>{(translation.sourceLang || 'ORIGINAL').toUpperCase()}</strong> to{' '}
-                      <strong>{(translation.targetLang || targetLang).toUpperCase()}</strong> via Giochat AI
+                      <strong>{(translation.targetLang || targetLang).toUpperCase()}</strong> via GioStex AI
                     </span>
                   </div>
                 )}
@@ -883,7 +883,7 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
               <div className="translation-indicator-box news-translation-banner" style={{ margin: '8px 0' }}>
                 <i className="fa-solid fa-wand-magic-sparkles"></i>
                 <span>
-                  Translated to <strong>{translations[selectedArticle.id].targetLang.toUpperCase()}</strong> via Giochat AI
+                  Translated to <strong>{translations[selectedArticle.id].targetLang.toUpperCase()}</strong> via GioStex AI
                 </span>
               </div>
             )}

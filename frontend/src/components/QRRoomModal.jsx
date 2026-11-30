@@ -169,7 +169,7 @@ export default function QRRoomModal({ user, onClose }) {
               <span className="qr-lang-tag">Auto-Translate Enabled</span>
             </div>
             <p className="qr-instructions">
-              Anyone scanning this QR with Giochat or phone camera will immediately join a translated room with you!
+              Anyone scanning this QR with GioStex or phone camera will immediately join a translated room with you!
             </p>
             <div className="qr-actions">
               <button type="button" className="qr-action-btn primary" onClick={handleCopy}>

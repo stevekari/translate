@@ -738,7 +738,7 @@ export default function CommunityHome({ user }) {
 
   // Share App / Post Invite
   const shareLink = `${window.location.origin}/register?ref=${user?.username || ''}`;
-  const inviteMessage = `Hey! Join me on Giochat - the real-time AI translation and walkie-talkie community app: ${shareLink}`;
+  const inviteMessage = `Hey! Join me on GioStex - the real-time AI translation and walkie-talkie community app: ${shareLink}`;
 
   const handleCopyInviteLink = () => {
     navigator.clipboard.writeText(shareLink).then(() => {
@@ -750,7 +750,7 @@ export default function CommunityHome({ user }) {
   const handleNativeShare = () => {
     if (navigator.share) {
       navigator.share({
-        title: 'Join me on Giochat!',
+        title: 'Join me on GioStex!',
         text: inviteMessage,
         url: shareLink,
       }).catch(() => {});
@@ -1580,7 +1580,7 @@ export default function CommunityHome({ user }) {
                   </span>
                 </div>
                 <p className="my-wall-bio">
-                  Sharing my photos, moments &amp; updates on Giochat 🌍
+                  Sharing my photos, moments &amp; updates on GioStex 🌍
                 </p>
                 <div className="my-wall-stats-row">
                   <span className="my-wall-stat-item">
@@ -1842,7 +1842,7 @@ export default function CommunityHome({ user }) {
                       <i className="fa-solid fa-wand-magic-sparkles"></i>
                       <span>
                         Translated from <strong>{translation.sourceLang.toUpperCase()}</strong> to{' '}
-                        <strong>{translation.targetLang.toUpperCase()}</strong> via Giochat AI
+                        <strong>{translation.targetLang.toUpperCase()}</strong> via GioStex AI
                       </span>
                     </div>
                   )}
@@ -1969,7 +1969,7 @@ export default function CommunityHome({ user }) {
                     onClick={() => {
                       if (navigator.share) {
                         navigator.share({
-                          title: `Post by @${post.username} on Giochat`,
+                          title: `Post by @${post.username} on GioStex`,
                           text: post.content,
                           url: window.location.href,
                         }).catch(() => {});

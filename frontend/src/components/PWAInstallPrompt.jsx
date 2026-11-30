@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import gcLogo from '../assets/gc.png';
+import gcLogo from '../assets/giostex-logo.jpeg';
 import '../styles/pwa.css';
 
 export default function PWAInstallPrompt() {
@@ -55,9 +55,9 @@ export default function PWAInstallPrompt() {
       {showPrompt && !showGuideModal && (
         <div className="pwa-floating-bar" role="banner">
           <div className="pwa-floating-left">
-            <img src={gcLogo} alt="Giochat" className="pwa-floating-icon" />
+            <img src={gcLogo} alt="GioStex" className="pwa-floating-icon" />
             <div className="pwa-floating-info">
-              <span className="pwa-floating-title">Install Giochat App</span>
+              <span className="pwa-floating-title">Install GioStex App</span>
               <span className="pwa-floating-subtitle">Fast, full-screen chat & calls</span>
             </div>
           </div>
@@ -90,16 +90,16 @@ export default function PWAInstallPrompt() {
             </button>
 
             <div className="pwa-modal-header">
-              <img src={gcLogo} alt="Giochat" className="pwa-modal-logo" />
-              <h3>Install Giochat on Your Device</h3>
-              <p>Add Giochat directly to your home screen or desktop for the best experience.</p>
+              <img src={gcLogo} alt="GioStex" className="pwa-modal-logo" />
+              <h3>Install GioStex on Your Device</h3>
+              <p>Add GioStex directly to your home screen or desktop for the best experience.</p>
             </div>
 
             {hasPrompt ? (
               <div className="pwa-modal-direct">
                 <p>Click below to install instantly:</p>
                 <button type="button" className="pwa-modal-btn-install" onClick={handleInstallClick}>
-                  <i className="fa-solid fa-download"></i> Install Giochat Now
+                  <i className="fa-solid fa-download"></i> Install GioStex Now
                 </button>
               </div>
             ) : isIOS ? (

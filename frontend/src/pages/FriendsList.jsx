@@ -402,7 +402,7 @@ export default function FriendsList() {
               <div className="no-chats-box">
                 <i className="fa-solid fa-user-check no-chats-icon" style={{ color: '#1877f2' }} />
                 <h3 className="no-chats-title">No Pending Requests</h3>
-                <p className="no-chats-desc">When someone sends you a friend request on Giochat, it will appear here.</p>
+                <p className="no-chats-desc">When someone sends you a friend request on GioStex, it will appear here.</p>
               </div>
             ) : (
               incomingRequests.map((req) => {

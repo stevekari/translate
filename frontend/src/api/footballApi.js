@@ -59,7 +59,7 @@ function formatMatchTime(isoString) {
 }
 
 /**
- * Transform an ESPN event object into Giochat's standardized match format.
+ * Transform an ESPN event object into GioStex's standardized match format.
  */
 function transformEspnEvent(event, leagueInfo) {
   const comp = event.competitions?.[0] || {};

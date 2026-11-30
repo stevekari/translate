@@ -17,7 +17,7 @@ export default function GlobalCommunityModal({ isOpen, onClose, user }) {
 
   const username = user?.username || user?.displayName || 'user';
   const shareLink = `${window.location.origin}/register?ref=${encodeURIComponent(username)}`;
-  const inviteMessage = `Hey! Join me on Giochat - the real-time AI live translated community & chat app: ${shareLink}`;
+  const inviteMessage = `Hey! Join me on GioStex - the real-time AI live translated community & chat app: ${shareLink}`;
 
   // QR Code SVG
   const qrSvg = useMemo(() => {
@@ -104,7 +104,7 @@ export default function GlobalCommunityModal({ isOpen, onClose, user }) {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Join me on Giochat',
+          title: 'Join me on GioStex',
           text: inviteMessage,
           url: shareLink,
         });
@@ -149,7 +149,7 @@ export default function GlobalCommunityModal({ isOpen, onClose, user }) {
       }
       if (convId) {
         await sendMessageRest(convId, {
-          content: `🌟 Here is my personal Giochat invite link: ${shareLink}\nShare it with friends or family to connect instantly!`,
+          content: `🌟 Here is my personal GioStex invite link: ${shareLink}\nShare it with friends or family to connect instantly!`,
           type: 'text',
         });
         setSharedSuccessId(friend.id);
@@ -271,7 +271,7 @@ export default function GlobalCommunityModal({ isOpen, onClose, user }) {
             {showQrCode && qrSvg && (
               <div className="gcm-qr-card-weather animate-fade-in">
                 <div className="gcm-qr-svg-wrap" dangerouslySetInnerHTML={{ __html: qrSvg }} />
-                <p className="gcm-qr-hint">Scan with camera to connect on Giochat instantly</p>
+                <p className="gcm-qr-hint">Scan with camera to connect on GioStex instantly</p>
               </div>
             )}
           </section>
@@ -319,7 +319,7 @@ export default function GlobalCommunityModal({ isOpen, onClose, user }) {
                   <span>
                     {searchQuery
                       ? 'No friends match your search.'
-                      : 'No friends connected yet. Share your invite link above to bring friends to Giochat!'}
+                      : 'No friends connected yet. Share your invite link above to bring friends to GioStex!'}
                   </span>
                 </div>
               ) : (

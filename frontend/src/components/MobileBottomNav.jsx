@@ -30,7 +30,6 @@ export default function MobileBottomNav() {
 
   const isHomeActive = location.pathname === '/home' || location.pathname === '/feed';
   const isFriendsActive = location.pathname === '/friends';
-  const isCallsActive = location.pathname === '/calls';
   const isSettingsActive = location.pathname === '/settings';
   const isChatOpen = location.pathname.startsWith('/chat/');
 
@@ -94,20 +93,7 @@ export default function MobileBottomNav() {
         <span className="mobile-nav-label">{t('chats')}</span>
       </button>
 
-      {/* 4. Calls */}
-      <button
-        type="button"
-        className={`mobile-nav-item ${isCallsActive ? 'active' : ''}`}
-        onClick={() => navigate('/calls')}
-        aria-label={t('calls')}
-      >
-        <div className="mobile-nav-icon-wrap">
-          <i className="fa-solid fa-phone" />
-        </div>
-        <span className="mobile-nav-label">{t('calls')}</span>
-      </button>
-
-      {/* 5. GioAI Assistant */}
+      {/* 4. GioAI Assistant */}
       <button
         type="button"
         className="mobile-nav-item mobile-nav-gioai"
@@ -123,7 +109,7 @@ export default function MobileBottomNav() {
         <span className="mobile-nav-label">GioAI</span>
       </button>
 
-      {/* 6. More Menu */}
+      {/* 5. More Menu */}
       <button
         type="button"
         className="mobile-nav-item mobile-nav-menu"

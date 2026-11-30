@@ -42,12 +42,12 @@ public class ChatWebSocketController {
     private final ObjectMapper objectMapper;
 
     public ChatWebSocketController(MessageRepository messageRepository,
-                                    ConversationRepository conversationRepository,
-                                    MessageReactionRepository messageReactionRepository,
-                                    UserRepository userRepository,
-                                    BlockedUserRepository blockedUserRepository,
-                                    SimpMessagingTemplate messagingTemplate,
-                                    ObjectMapper objectMapper) {
+            ConversationRepository conversationRepository,
+            MessageReactionRepository messageReactionRepository,
+            UserRepository userRepository,
+            BlockedUserRepository blockedUserRepository,
+            SimpMessagingTemplate messagingTemplate,
+            ObjectMapper objectMapper) {
         this.messageRepository = messageRepository;
         this.conversationRepository = conversationRepository;
         this.messageReactionRepository = messageReactionRepository;
@@ -84,7 +84,8 @@ public class ChatWebSocketController {
         }
 
         // If recipient sends a message while status is PENDING, auto-accept
-        if ("PENDING".equalsIgnoreCase(conv.getStatus()) && conv.getInitiatorId() != null && !conv.getInitiatorId().equals(senderId)) {
+        if ("PENDING".equalsIgnoreCase(conv.getStatus()) && conv.getInitiatorId() != null
+                && !conv.getInitiatorId().equals(senderId)) {
             conv.setStatus("ACCEPTED");
             conversationRepository.save(conv);
             Map<String, Object> event = new HashMap<>();
@@ -102,22 +103,21 @@ public class ChatWebSocketController {
                 request.getContent(),
                 request.getReplyToId(),
                 request.getReplyToSenderName(),
-                request.getReplyToContent()
-        );
+                request.getReplyToContent());
 
         Message saved = messageRepository.save(message);
 
         MessageDto dto = new MessageDto(saved, "MESSAGE_CREATE");
         // Broadcast to conversation topic
         messagingTemplate.convertAndSend("/topic/conversation." + request.getConversationId(), dto);
-        // Direct delivery to both participants' user streams (guarantees instant appearance without refresh)
+        // Direct delivery to both participants' user streams (guarantees instant
+        // appearance without refresh)
         messagingTemplate.convertAndSend("/topic/user." + conv.getUserAId() + ".messages", dto);
         messagingTemplate.convertAndSend("/topic/user." + conv.getUserBId() + ".messages", dto);
         messagingTemplate.convertAndSend("/topic/user." + conv.getUserAId() + ".conversations", dto);
         messagingTemplate.convertAndSend("/topic/user." + conv.getUserBId() + ".conversations", dto);
         return dto;
     }
-
 
     // Real-time path: client sends STOMP frame to /app/chat.send
     @MessageMapping("/chat.send")
@@ -130,7 +130,8 @@ public class ChatWebSocketController {
     @MessageMapping("/chat.typing")
     public void handleTyping(Map<String, Object> payload, Principal principal) {
         Object conversationId = payload.get("conversationId");
-        if (conversationId == null) return;
+        if (conversationId == null)
+            return;
 
         Long senderId = resolveSenderId(principal.getName());
         boolean isTyping = Boolean.parseBoolean(String.valueOf(payload.getOrDefault("isTyping", false)));
@@ -149,14 +150,16 @@ public class ChatWebSocketController {
                 messagingTemplate.convertAndSend("/topic/user." + conv.getUserAId() + ".typing", typingEvent);
                 messagingTemplate.convertAndSend("/topic/user." + conv.getUserBId() + ".typing", typingEvent);
             });
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
     }
 
     // Real-time read receipts
     @MessageMapping("/chat.read")
     public void handleReadReceipt(Map<String, Object> payload, Principal principal) {
         Object convIdObj = payload.get("conversationId");
-        if (convIdObj == null) return;
+        if (convIdObj == null)
+            return;
 
         Long readerId = resolveSenderId(principal.getName());
         Long convId = Long.parseLong(convIdObj.toString());
@@ -190,7 +193,8 @@ public class ChatWebSocketController {
     public void handleMessageEdit(Map<String, Object> payload, Principal principal) {
         Object msgIdObj = payload.get("messageId");
         Object contentObj = payload.get("content");
-        if (msgIdObj == null || contentObj == null) return;
+        if (msgIdObj == null || contentObj == null)
+            return;
 
         Long senderId = resolveSenderId(principal.getName());
         Long messageId = Long.parseLong(msgIdObj.toString());
@@ -222,7 +226,8 @@ public class ChatWebSocketController {
     @MessageMapping("/chat.delete")
     public void handleMessageDelete(Map<String, Object> payload, Principal principal) {
         Object msgIdObj = payload.get("messageId");
-        if (msgIdObj == null) return;
+        if (msgIdObj == null)
+            return;
 
         Long senderId = resolveSenderId(principal.getName());
         Long messageId = Long.parseLong(msgIdObj.toString());
@@ -253,18 +258,22 @@ public class ChatWebSocketController {
     public void handleMessageReact(Map<String, Object> payload, Principal principal) {
         Object msgIdObj = payload.get("messageId");
         Object emojiObj = payload.get("emoji");
-        if (msgIdObj == null || emojiObj == null) return;
+        if (msgIdObj == null || emojiObj == null)
+            return;
 
         Long senderId = resolveSenderId(principal.getName());
         Long messageId = Long.parseLong(msgIdObj.toString());
         String emoji = emojiObj.toString().trim();
-        if (emoji.isEmpty()) return;
+        if (emoji.isEmpty())
+            return;
 
         Message message = messageRepository.findById(messageId).orElse(null);
-        if (message == null) return;
+        if (message == null)
+            return;
 
         Conversation conv = conversationRepository.findById(message.getConversationId()).orElse(null);
-        if (conv == null) return;
+        if (conv == null)
+            return;
 
         if (!conv.getUserAId().equals(senderId) && !conv.getUserBId().equals(senderId)) {
             return;
@@ -315,9 +324,10 @@ public class ChatWebSocketController {
             throw new RuntimeException("Not part of this conversation");
         }
 
-        Long otherUserId = conversation.getUserAId().equals(senderId) ? conversation.getUserBId() : conversation.getUserAId();
+        Long otherUserId = conversation.getUserAId().equals(senderId) ? conversation.getUserBId()
+                : conversation.getUserAId();
         if (blockedUserRepository.existsByBlockerIdAndBlockedId(otherUserId, senderId) ||
-            blockedUserRepository.existsByBlockerIdAndBlockedId(senderId, otherUserId)) {
+                blockedUserRepository.existsByBlockerIdAndBlockedId(senderId, otherUserId)) {
             return;
         }
 
@@ -328,12 +338,10 @@ public class ChatWebSocketController {
         }
         messagingTemplate.convertAndSend(
                 "/topic/conversation." + conversationId,
-                signal
-        );
+                signal);
         messagingTemplate.convertAndSend(
                 "/topic/user." + otherUserId + ".calls",
-                signal
-        );
+                signal);
     }
 
     private void persistCallLog(long conversationId, Long senderId, Map<String, Object> signal) {
@@ -350,12 +358,10 @@ public class ChatWebSocketController {
             }
 
             Message saved = messageRepository.save(
-                    new Message(conversationId, senderId, objectMapper.writeValueAsString(callLog))
-            );
+                    new Message(conversationId, senderId, objectMapper.writeValueAsString(callLog)));
             messagingTemplate.convertAndSend(
                     "/topic/conversation." + conversationId,
-                    new MessageDto(saved)
-            );
+                    new MessageDto(saved));
         } catch (Exception error) {
             throw new RuntimeException("Unable to save call history", error);
         }

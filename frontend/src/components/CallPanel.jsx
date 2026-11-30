@@ -32,6 +32,7 @@ export default function CallPanel({
   const connected = callState === 'connected';
   const incoming = callState === 'incoming';
   const calling = callState === 'calling';
+  const connecting = callState === 'connecting';
   const videoCall = callType === 'video';
 
   // Call duration timer
@@ -221,6 +222,8 @@ export default function CallPanel({
               <span>{t(isRinging ? 'ringing' : 'calling')}...</span>
             ) : incoming ? (
               <span>{showAnyVideo ? 'Incoming Video Call...' : 'Incoming Audio Call...'}</span>
+            ) : connecting ? (
+              <span>Connecting...</span>
             ) : (
               <span>Connecting call...</span>
             )}
@@ -266,7 +269,9 @@ export default function CallPanel({
             <p className="messenger-photo-subtext">
               {connected
                 ? (showAnyVideo ? 'Camera is paused' : `${formatDuration(durationSec)} • Audio Call`)
-                : calling
+                : connecting
+                  ? 'Connecting call...'
+                  : calling
                   ? (isRinging ? 'Ringing...' : 'Calling...')
                   : incoming
                     ? (showAnyVideo ? 'Incoming Messenger Video Call...' : 'Incoming Messenger Audio Call...')

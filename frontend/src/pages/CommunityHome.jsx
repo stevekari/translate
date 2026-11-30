@@ -15,11 +15,13 @@ import FriendContextMenu from '../components/FriendContextMenu';
 import WhatsAppDeleteModal from '../components/WhatsAppDeleteModal';
 import LiveScoresModal from '../components/LiveScoresModal';
 import HomeNewsFeed from '../components/HomeNewsFeed';
+import LanguagePickerModal from '../components/LanguagePickerModal';
 import StoriesReelsTray from '../components/StoriesReelsTray';
 import CreateReelModal from '../components/CreateReelModal';
 import InstagramReelsViewer from '../components/InstagramReelsViewer';
 import { getActiveReels, fetchRealReels, saveNewReel, toggleLikeReel, getWatchedReelIds } from '../utils/reelsData';
 import { getLiveNews, FALLBACK_NEWS } from '../api/newsApi';
+import { WORLD_LANGUAGES, getLanguageInfo } from '../utils/languages';
 import { useWeather } from '../contexts/WeatherContext';
 import { isFriendDeleted, markFriendAsDeleted, unmarkFriendDeleted } from '../utils/deletedFriends';
 import '../styles/community.css';
@@ -109,6 +111,55 @@ export default function CommunityHome({ user }) {
   const [translatingPostId, setTranslatingPostId] = useState(null);
 
   const targetLangCode = user?.preferredLanguage || currentLang || 'en';
+  const [newsTargetLang, setNewsTargetLang] = useState(() => {
+    const saved = localStorage.getItem('gio_news_target_lang');
+    if (saved && WORLD_LANGUAGES.some((language) => language.code === saved.toLowerCase())) return saved.toLowerCase();
+    return String(user?.preferredLanguage || currentLang || 'en').toLowerCase();
+  });
+  const [showInlineNewsLanguagePicker, setShowInlineNewsLanguagePicker] = useState(false);
+  const [inlineNewsTranslations, setInlineNewsTranslations] = useState({});
+  const [translatingNewsId, setTranslatingNewsId] = useState(null);
+  const inlineNewsLanguage = getLanguageInfo(newsTargetLang);
+
+  useEffect(() => {
+    if (!localStorage.getItem('gio_news_target_lang')) {
+      setNewsTargetLang(String(user?.preferredLanguage || currentLang || 'en').toLowerCase());
+    }
+  }, [user?.preferredLanguage, currentLang]);
+
+  const handleTranslateNews = async (article) => {
+    const existing = inlineNewsTranslations[article.id];
+    if (existing?.targetLang === newsTargetLang) {
+      setInlineNewsTranslations((previous) => ({
+        ...previous,
+        [article.id]: { ...existing, isShowing: !existing.isShowing },
+      }));
+      return;
+    }
+    try {
+      setTranslatingNewsId(article.id);
+      const separator = ' ||| ';
+      const result = await quickTranslate(`${article.title}${separator}${article.summary || ''}`, newsTargetLang);
+      if (result?.translatedText) {
+        const parts = result.translatedText.split(separator);
+        setInlineNewsTranslations((previous) => ({
+          ...previous,
+          [article.id]: {
+            title: parts[0]?.trim() || article.title,
+            summary: parts.slice(1).join(separator).trim(),
+            sourceLang: result.sourceLanguage || 'auto',
+            targetLang: result.targetLanguage || newsTargetLang,
+            isShowing: true,
+          },
+        }));
+      }
+    } catch (error) {
+      console.error('Error translating news story:', error);
+      alert('Could not translate this news story right now.');
+    } finally {
+      setTranslatingNewsId(null);
+    }
+  };
   const targetLangName = useMemo(() => {
     const map = {
       en: 'English',
@@ -1586,6 +1637,9 @@ export default function CommunityHome({ user }) {
               feedTimeline.map((item) => {
                 if (item.type === 'news') {
                   const article = item.article;
+                  const newsTranslation = inlineNewsTranslations[article.id];
+                  const isNewsTranslated = Boolean(newsTranslation?.isShowing);
+                  const isTranslatingNews = translatingNewsId === article.id;
                   return (
                     <article key={item.id} className="post-card home-inline-news-card">
                       <header className="post-card-header news-card-header">
@@ -1624,11 +1678,17 @@ export default function CommunityHome({ user }) {
                       <div className="post-card-content news-card-body">
                         <h3 className="inline-news-title">
                           <a href={article.url} target="_blank" rel="noopener noreferrer">
-                            {article.title}
+                            {isNewsTranslated ? newsTranslation.title : article.title}
                           </a>
                         </h3>
-                        {article.summary && (
-                          <p className="inline-news-summary">{article.summary}</p>
+                        {(isNewsTranslated ? newsTranslation.summary : article.summary) && (
+                          <p className="inline-news-summary">{isNewsTranslated ? newsTranslation.summary : article.summary}</p>
+                        )}
+                        {isNewsTranslated && (
+                          <div className="translation-indicator-box news-translation-banner">
+                            <i className="fa-solid fa-wand-magic-sparkles"></i>
+                            <span>Translated from <strong>{(newsTranslation.sourceLang || 'auto').toUpperCase()}</strong> to <strong>{newsTranslation.targetLang.toUpperCase()}</strong></span>
+                          </div>
                         )}
                         {article.imageUrl && (
                           <div className="inline-news-image-wrap">
@@ -1643,6 +1703,29 @@ export default function CommunityHome({ user }) {
                       </div>
 
                       <footer className="post-card-footer news-card-footer">
+                        <button
+                          type="button"
+                          className={`post-action-btn post-translate-btn ${isNewsTranslated ? 'active' : ''}`}
+                          onClick={() => handleTranslateNews(article)}
+                          disabled={isTranslatingNews}
+                        >
+                          {isTranslatingNews ? (
+                            <><i className="fa-solid fa-spinner fa-spin"></i><span>Translating...</span></>
+                          ) : isNewsTranslated ? (
+                            <><i className="fa-solid fa-rotate-left"></i><span>Show Original</span></>
+                          ) : (
+                            <><i className="fa-solid fa-language"></i><span>Translate to {inlineNewsLanguage.flag} {inlineNewsLanguage.name}</span></>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="post-action-btn"
+                          onClick={() => setShowInlineNewsLanguagePicker(true)}
+                          title="Choose the language for news translations"
+                        >
+                          <i className="fa-solid fa-globe"></i>
+                          <span>{inlineNewsLanguage.flag} {inlineNewsLanguage.name}</span>
+                        </button>
                         {article.url && (
                           <a
                             href={article.url}
@@ -2211,6 +2294,19 @@ export default function CommunityHome({ user }) {
           initialFilter="all"
         />
       )}
+
+      <LanguagePickerModal
+        isOpen={showInlineNewsLanguagePicker}
+        onClose={() => setShowInlineNewsLanguagePicker(false)}
+        currentLanguage={newsTargetLang}
+        onSelectLanguage={(language) => {
+          const normalized = String(language).toLowerCase();
+          setNewsTargetLang(normalized);
+          localStorage.setItem('gio_news_target_lang', normalized);
+        }}
+        title="Translate News"
+        subtitle="Choose any language to read news stories in"
+      />
 
 
       {friendContextMenu.visible && (

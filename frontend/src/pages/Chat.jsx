@@ -533,6 +533,7 @@ export default function Chat({ currentUserId, currentUser }) {
     sendSignal: sendCallSignal,
     onSignal: callSignal,
     autoAccept: Boolean(location.state?.autoAccept),
+    initialOffer: location.state?.incomingCall || null,
   });
 
   const friendId = friend?.userId || friend?._id || friend?.id;

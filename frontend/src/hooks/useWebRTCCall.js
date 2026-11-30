@@ -5,7 +5,7 @@ import { callSounds } from '../utils/callSounds';
 // Debug flag – set to true to enable verbose logging
 const DEBUG = true;
 
-export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSignal, autoAccept = false }) {
+export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSignal, autoAccept = false, initialOffer = null }) {
   const { t } = useLanguage();
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -403,7 +403,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       // Immediately stop all ringing sounds on pickup
       stopCallSounds();
       setIsRinging(false);
-      setCallState('connected');
+      setCallState('connecting');
       setError('');
 
       callIdRef.current = offerSignal.callId;
@@ -652,13 +652,23 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   // Initial auto-accept check if offer was preloaded in state
   useEffect(() => {
+    if (initialOffer?.offer && autoAccept && !autoAcceptExecutedRef.current) {
+      autoAcceptExecutedRef.current = true;
+      callIdRef.current = initialOffer.callId;
+      callerIdRef.current = initialOffer.callerId || initialOffer.senderId;
+      pendingOfferRef.current = initialOffer;
+      setCallType(initialOffer.mediaType || 'voice');
+      stopCallSounds();
+      acceptCall(initialOffer);
+      return;
+    }
     if (autoAccept && pendingOfferRef.current && !autoAcceptExecutedRef.current) {
       autoAcceptExecutedRef.current = true;
       log('Auto-accepting preloaded offer');
       stopCallSounds();
       acceptCall(pendingOfferRef.current);
     }
-  }, [autoAccept, acceptCall, stopCallSounds]);
+  }, [autoAccept, acceptCall, stopCallSounds, initialOffer]);
 
   // Ringing timeout for unanswered incoming calls
   useEffect(() => {

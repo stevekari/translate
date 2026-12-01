@@ -5,8 +5,28 @@ import SockJS from 'sockjs-client';
 import { getMyConversations } from '../api/conversationApi';
 import { getWsUrl } from '../utils/apiBaseUrl';
 import { setUserStatus, setUserStatuses, setTyping, clearTyping } from '../store/slices/presenceSlice';
-import { updateMessage, markMessagesAsReadInConv, setConversations as setReduxConversations } from '../store/slices/chatSlice';
+import { addMessage, updateMessage, markMessagesAsReadInConv, setConversations as setReduxConversations } from '../store/slices/chatSlice';
 import { callSounds } from '../utils/callSounds';
+
+function bufferAndBroadcastCallSignal(signal) {
+  if (!signal || !signal.callType || typeof window === 'undefined') return;
+  if (!window.__giochatCallSignalBuffer) {
+    window.__giochatCallSignalBuffer = new Map();
+  }
+  const callId = signal.callId;
+  if (callId && (signal.callType === 'ice-candidate' || signal.callType === 'call-answer' || signal.callType === 'media-toggle')) {
+    const existing = window.__giochatCallSignalBuffer.get(callId) || [];
+    if (existing.length < 120) {
+      existing.push(signal);
+      window.__giochatCallSignalBuffer.set(callId, existing);
+      if (window.__giochatCallSignalBuffer.size > 20) {
+        const firstKey = window.__giochatCallSignalBuffer.keys().next().value;
+        window.__giochatCallSignalBuffer.delete(firstKey);
+      }
+    }
+  }
+  window.dispatchEvent(new CustomEvent('giochat-call-signal', { detail: signal }));
+}
 
 export function useIncomingCallNotifications(userId, onMessage) {
   const dispatch = useDispatch();
@@ -14,8 +34,14 @@ export function useIncomingCallNotifications(userId, onMessage) {
   const clientRef = useRef(null);
   const onMessageRef = useRef(onMessage);
   const subscriptionsRef = useRef(new Map());
+  const conversationsRef = useRef([]);
+  const acceptedOrDismissedCallIdsRef = useRef(new Set());
   const [incomingCall, setIncomingCall] = useState(null);
   const [conversations, setConversations] = useState([]);
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
 
   useEffect(() => {
     onMessageRef.current = onMessage;
@@ -62,6 +88,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
               return;
             }
             if (signal.callType === 'ice-candidate' && String(signal.senderId) !== String(userId)) {
+              bufferAndBroadcastCallSignal({ ...signal, conversationId: conversation.conversationId });
               setIncomingCall((currentCall) => {
                 if (!currentCall || currentCall.callId !== signal.callId) return currentCall;
                 return {
@@ -76,6 +103,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
             }
 
             if (signal.callType === 'call-end') {
+              bufferAndBroadcastCallSignal({ ...signal, conversationId: conversation.conversationId });
               callSounds.stop();
               callSounds.playEndedSound();
               setIncomingCall(null);
@@ -83,11 +111,26 @@ export function useIncomingCallNotifications(userId, onMessage) {
             }
 
             if (signal.callType === 'call-answer') {
+              bufferAndBroadcastCallSignal({ ...signal, conversationId: conversation.conversationId });
               setIncomingCall(null);
               return;
             }
 
+            if (signal.callType === 'media-toggle') {
+              bufferAndBroadcastCallSignal({ ...signal, conversationId: conversation.conversationId });
+              return;
+            }
+
             if (signal.callType === 'call-offer' && String(signal.senderId) !== String(userId)) {
+              const enrichedOffer = {
+                ...signal,
+                conversationId: conversation.conversationId,
+                friend: conversation.otherUser,
+              };
+              bufferAndBroadcastCallSignal(enrichedOffer);
+              if (signal.renegotiate || acceptedOrDismissedCallIdsRef.current.has(signal.callId)) {
+                return;
+              }
               if (client.connected) {
                 client.publish({
                   destination: '/app/call.signal',
@@ -99,7 +142,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
                   }),
                 });
               }
-              setIncomingCall({ ...signal, conversationId: conversation.conversationId, friend: conversation.otherUser });
+              setIncomingCall(enrichedOffer);
             }
           } catch (err) {
             console.warn('Signal parsing error', err);
@@ -276,6 +319,8 @@ export function useIncomingCallNotifications(userId, onMessage) {
             if (!signal || !signal.callType) return;
             if (String(signal.senderId) === String(userId)) return;
 
+            bufferAndBroadcastCallSignal(signal);
+
             if (signal.callType === 'ice-candidate') {
               setIncomingCall((currentCall) => {
                 if (!currentCall || currentCall.callId !== signal.callId) return currentCall;
@@ -303,6 +348,9 @@ export function useIncomingCallNotifications(userId, onMessage) {
             }
 
             if (signal.callType === 'call-offer') {
+              if (signal.renegotiate || acceptedOrDismissedCallIdsRef.current.has(signal.callId)) {
+                return;
+              }
               if (client.connected && signal.conversationId) {
                 client.publish({
                   destination: '/app/call.signal',
@@ -315,8 +363,8 @@ export function useIncomingCallNotifications(userId, onMessage) {
                 });
               }
 
-              // Resolve friend details from conversations list if available
-              const foundConv = conversations.find(
+              // Resolve friend details from conversationsRef so it is never stale
+              const foundConv = conversationsRef.current.find(
                 (c) => String(c.conversationId) === String(signal.conversationId)
               );
               const friend = foundConv?.otherUser || signal.friend || {
@@ -332,7 +380,21 @@ export function useIncomingCallNotifications(userId, onMessage) {
           }
         });
 
+        window.__giochatPublishCallSignal = (convId, signal) => {
+          if (!client.connected || !convId) return false;
+          client.publish({
+            destination: '/app/call.signal',
+            body: JSON.stringify({ conversationId: convId, ...signal }),
+          });
+          return true;
+        };
+
         syncSubscriptions(client);
+      },
+      onDisconnect: () => {
+        if (typeof window !== 'undefined') {
+          window.__giochatPublishCallSignal = null;
+        }
       },
       onStompError: () => {},
     });
@@ -342,6 +404,9 @@ export function useIncomingCallNotifications(userId, onMessage) {
 
     return () => {
       isSubscribed = false;
+      if (typeof window !== 'undefined') {
+        window.__giochatPublishCallSignal = null;
+      }
       subscriptionsRef.current.forEach((sub) => {
         try {
           sub.unsubscribe();
@@ -372,7 +437,14 @@ export function useIncomingCallNotifications(userId, onMessage) {
     }
   }, [myStatus]);
 
-  const dismissCall = useCallback(() => setIncomingCall(null), []);
+  const dismissCall = useCallback(() => {
+    setIncomingCall((prev) => {
+      if (prev?.callId) {
+        acceptedOrDismissedCallIdsRef.current.add(prev.callId);
+      }
+      return null;
+    });
+  }, []);
 
   const declineCall = useCallback(() => {
     if (clientRef.current?.connected && incomingCall) {
@@ -388,6 +460,9 @@ export function useIncomingCallNotifications(userId, onMessage) {
         }),
       });
     }
+    if (incomingCall?.callId) {
+      acceptedOrDismissedCallIdsRef.current.add(incomingCall.callId);
+    }
     setIncomingCall(null);
   }, [incomingCall]);
 
@@ -395,9 +470,9 @@ export function useIncomingCallNotifications(userId, onMessage) {
     if (!incomingCall) return undefined;
     const timeoutId = window.setTimeout(() => {
       declineCall();
-    }, 40000);
+    }, 55000);
     return () => window.clearTimeout(timeoutId);
-  }, [incomingCall, declineCall]);
+  }, [incomingCall?.callId, declineCall]);
 
   return { incomingCall, dismissCall, declineCall, clientRef };
 }

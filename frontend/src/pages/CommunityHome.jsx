@@ -33,6 +33,7 @@ export default function CommunityHome({ user }) {
 
   const [posts, setPosts] = useState([]);
   const [liveNews, setLiveNews] = useState(FALLBACK_NEWS);
+  const hasLoadedLiveNewsRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [newsLoading, setNewsLoading] = useState(false);
   const [filter, setFilter] = useState('all'); // 'all' | 'wall' | 'general' | 'video' | 'image' | 'news'
@@ -347,7 +348,23 @@ export default function CommunityHome({ user }) {
       setNewsLoading(true);
       const data = await getLiveNews('all', 'ALL');
       if (Array.isArray(data) && data.length > 0) {
-        setLiveNews(data);
+        setLiveNews((current) => {
+          if (!hasLoadedLiveNewsRef.current) {
+            hasLoadedLiveNewsRef.current = true;
+            return data;
+          }
+
+          // Keep stories from earlier refreshes in the timeline while new API
+          // results are added first. Use URL as a fallback for feeds without IDs.
+          const seen = new Set(data.map((article) => article.id || article.url).filter(Boolean));
+          const olderStories = current.filter((article) => {
+            const key = article.id || article.url;
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+          return [...data, ...olderStories];
+        });
       }
     } catch (err) {
       console.warn('Error fetching live news for feed:', err);
@@ -355,6 +372,35 @@ export default function CommunityHome({ user }) {
       setNewsLoading(false);
     }
   };
+
+  // Keep the blended feed live. Each refresh adds new stories to the top and
+  // retains previously loaded stories below, so scrolling reveals older news.
+  useEffect(() => {
+    const refreshNews = async () => {
+      try {
+        const data = await getLiveNews('all', 'ALL', true);
+        if (Array.isArray(data) && data.length > 0) {
+          setLiveNews((current) => {
+            if (!hasLoadedLiveNewsRef.current) {
+              hasLoadedLiveNewsRef.current = true;
+              return data;
+            }
+            const seen = new Set(data.map((article) => article.id || article.url).filter(Boolean));
+            return [...data, ...current.filter((article) => {
+              const key = article.id || article.url;
+              if (!key || seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            })];
+          });
+        }
+      } catch (err) {
+        console.warn('Error refreshing blended-feed news:', err);
+      }
+    };
+    const intervalId = window.setInterval(refreshNews, 60000);
+    return () => window.clearInterval(intervalId);
+  }, []);
 
   const fetchPosts = async () => {
     try {
@@ -862,7 +908,7 @@ export default function CommunityHome({ user }) {
       timestamp: getPostTimestamp(p),
       id: `post-${p.id}`,
     }));
-    const newsItems = (liveNews || []).slice(0, 16).map((n, idx) => ({
+    const newsItems = (liveNews || []).map((n, idx) => ({
       type: 'news',
       article: n,
       timestamp: getNewsTimestamp(n, idx),

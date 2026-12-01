@@ -45,4 +45,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void configureClientInboundChannel(@NonNull ChannelRegistration registration) {
         registration.interceptors(jwtChannelInterceptor);
     }
+
+    @Override
+    public void configureWebSocketTransport(@NonNull WebSocketTransportRegistration registry) {
+        registry.setMessageSizeLimit(256 * 1024);
+        registry.setSendBufferSizeLimit(512 * 1024);
+        registry.setSendTimeLimit(20 * 1000);
+    }
 }

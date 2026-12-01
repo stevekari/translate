@@ -309,6 +309,14 @@ public class ChatWebSocketController {
         messagingTemplate.convertAndSend("/topic/user." + conv.getUserBId() + ".messages", dto);
     }
 
+    private final Map<String, Boolean> endedCallIds = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(512, 0.75f, false) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                    return size() > 500;
+                }
+            });
+
     @MessageMapping("/call.signal")
     public void signalCall(Map<String, Object> signal, Principal principal) {
         Object conversationId = signal.get("conversationId");
@@ -333,8 +341,21 @@ public class ChatWebSocketController {
 
         signal.put("senderId", senderId);
 
-        if ("call-end".equals(signal.get("callType"))) {
-            persistCallLog(conversationIdValue, senderId, signal);
+        Object callTypeObj = signal.get("callType");
+        if ("call-offer".equals(callTypeObj)) {
+            userRepository.findById(senderId).ifPresent(caller -> {
+                signal.putIfAbsent("callerName", caller.getDisplayName() != null && !caller.getDisplayName().isBlank()
+                        ? caller.getDisplayName() : caller.getUsername());
+                signal.putIfAbsent("callerUsername", caller.getUsername());
+                signal.putIfAbsent("callerAvatarUrl", caller.getAvatarUrl());
+            });
+        }
+
+        if ("call-end".equals(callTypeObj)) {
+            String callId = signal.get("callId") != null ? String.valueOf(signal.get("callId")) : null;
+            if (callId == null || endedCallIds.putIfAbsent(callId, Boolean.TRUE) == null) {
+                persistCallLog(conversationIdValue, senderId, signal);
+            }
         }
         messagingTemplate.convertAndSend(
                 "/topic/conversation." + conversationId,

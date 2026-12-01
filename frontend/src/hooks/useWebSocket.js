@@ -238,6 +238,9 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
       });
       return;
     }
+    if (typeof window.__giochatPublishCallSignal === 'function' && window.__giochatPublishCallSignal(conversationId, signal)) {
+      return;
+    }
     pendingCallSignalsRef.current.push(signal);
   }, [conversationId]);
 

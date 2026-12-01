@@ -108,7 +108,10 @@ public class NewsService {
 
         // Interleave articles from different countries in round-robin fashion
         List<NewsArticleDto> mixed = new ArrayList<>();
-        int maxItemsPerCountry = 3;
+        int maxItemsPerCountry = countryLists.stream()
+                .mapToInt(List::size)
+                .max()
+                .orElse(0);
         for (int rank = 0; rank < maxItemsPerCountry; rank++) {
             for (List<NewsArticleDto> list : countryLists) {
                 if (rank < list.size()) {

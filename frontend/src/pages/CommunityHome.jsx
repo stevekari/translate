@@ -1727,7 +1727,7 @@ export default function CommunityHome({ user }) {
                           aria-label={`Choose translation language. Current language: ${inlineNewsLanguage.name}`}
                         >
                           <i className="fa-solid fa-globe" aria-hidden="true"></i>
-                          <span>{inlineNewsLanguage.flag} {inlineNewsLanguage.name}</span>
+                          <span>{inlineNewsLanguage.flag} {(inlineNewsLanguage.code || inlineNewsLanguage.name).toUpperCase()}</span>
                         </button>
                         {article.url && (
                           <a
@@ -1749,11 +1749,11 @@ export default function CommunityHome({ user }) {
                             setPostText(`📰 Breaking from ${article.source}:\n"${article.title}"\n${article.url}`);
                             window.scrollTo({ top: 350, behavior: 'smooth' });
                           }}
-                          title="Share this news story to your wall and general feed"
-                          aria-label="Share this news story to your wall or feed"
+                          title="Share this news story to your wall"
+                          aria-label="Share to Wall"
                         >
                           <i className="fa-solid fa-share" aria-hidden="true"></i>
-                          <span>Share</span>
+                          <span>Share to Wall</span>
                         </button>
                       </footer>
                     </article>

@@ -4396,6 +4396,8 @@
 
 .news-card-body {
   padding: 10px 16px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .inline-news-title {
@@ -4403,6 +4405,8 @@
   font-size: 1.05rem;
   font-weight: 800;
   line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .inline-news-title a {
@@ -4421,6 +4425,8 @@
   font-size: 0.88rem;
   color: var(--text-muted, #94a3b8);
   line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .inline-news-image-wrap {
@@ -4443,60 +4449,123 @@
 .news-card-footer {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: none;
+  flex-wrap: nowrap;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 :root[data-theme='light'] .news-card-footer {
-  border-top-color: #f1f5f9;
+  border-top-color: #e4e6eb;
+  border-bottom: none;
 }
 
-.news-read-action-btn {
+.news-card-footer .post-action-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  gap: 6px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: #3b82f6;
+  justify-content: center;
+  align-self: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-secondary, #b0b3b8);
   text-decoration: none;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: rgba(59, 130, 246, 0.1);
-  transition: all 0.15s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  box-sizing: border-box;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.news-read-action-btn:hover {
-  background: rgba(59, 130, 246, 0.2);
-  color: #2563eb;
+:root[data-theme='light'] .news-card-footer .post-action-btn {
+  color: #65676b;
 }
 
-.news-share-to-wall-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--text, #f1f5f9);
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  cursor: pointer;
-  transition: all 0.15s ease;
+.news-card-footer .post-action-btn i {
+  flex: 0 0 auto;
+  font-size: 0.95rem;
 }
 
-:root[data-theme='light'] .news-share-to-wall-btn {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
-  color: #334155;
+.news-card-footer .post-action-btn span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.news-share-to-wall-btn:hover {
-  background: rgba(16, 185, 129, 0.15);
-  border-color: #10b981;
+.news-card-footer .post-action-btn:hover,
+.news-card-footer .post-action-btn:active {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #f8fafc);
+}
+
+:root[data-theme='light'] .news-card-footer .post-action-btn:hover,
+:root[data-theme='light'] .news-card-footer .post-action-btn:active {
+  background: rgba(0, 0, 0, 0.05);
+  color: #0f172a;
+}
+
+.news-card-footer .post-translate-btn {
+  color: #eab308;
+}
+
+.news-card-footer .post-translate-btn:hover,
+.news-card-footer .post-translate-btn.active {
+  background: rgba(234, 179, 8, 0.14);
+  color: #eab308;
+}
+
+.news-card-footer .news-read-action-btn:hover {
+  background: rgba(59, 130, 246, 0.14);
+  color: #3b82f6;
+}
+
+.news-card-footer .news-share-to-wall-btn:hover {
+  background: rgba(16, 185, 129, 0.14);
   color: #10b981;
+}
+
+@media (max-width: 640px) {
+  .news-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 4px 6px;
+    flex-wrap: nowrap;
+  }
+
+  .news-card-footer .post-action-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 4px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+  }
+
+  .news-card-footer .post-action-btn span {
+    display: none;
+  }
+
+  .news-card-footer .post-action-btn i {
+    flex: 0 0 auto;
+    font-size: 1.05rem;
+  }
 }
 
 /* =========================================================================

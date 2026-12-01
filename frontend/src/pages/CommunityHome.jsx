@@ -1708,22 +1708,25 @@ export default function CommunityHome({ user }) {
                           className={`post-action-btn post-translate-btn ${isNewsTranslated ? 'active' : ''}`}
                           onClick={() => handleTranslateNews(article)}
                           disabled={isTranslatingNews}
+                          aria-label={isTranslatingNews ? 'Translating article' : isNewsTranslated ? 'Show original article' : `Translate article to ${inlineNewsLanguage.name}`}
+                          title={isTranslatingNews ? 'Translating article' : isNewsTranslated ? 'Show original article' : `Translate article to ${inlineNewsLanguage.name}`}
                         >
                           {isTranslatingNews ? (
-                            <><i className="fa-solid fa-spinner fa-spin"></i><span>Translating...</span></>
+                            <><i className="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><span>Translating</span></>
                           ) : isNewsTranslated ? (
-                            <><i className="fa-solid fa-rotate-left"></i><span>Show Original</span></>
+                            <><i className="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Original</span></>
                           ) : (
-                            <><i className="fa-solid fa-language"></i><span>Translate to {inlineNewsLanguage.flag} {inlineNewsLanguage.name}</span></>
+                            <><i className="fa-solid fa-language" aria-hidden="true"></i><span>Translate</span></>
                           )}
                         </button>
                         <button
                           type="button"
-                          className="post-action-btn"
+                          className="post-action-btn news-lang-action-btn"
                           onClick={() => setShowInlineNewsLanguagePicker(true)}
-                          title="Choose the language for news translations"
+                          title={`Choose translation language (${inlineNewsLanguage.name})`}
+                          aria-label={`Choose translation language. Current language: ${inlineNewsLanguage.name}`}
                         >
-                          <i className="fa-solid fa-globe"></i>
+                          <i className="fa-solid fa-globe" aria-hidden="true"></i>
                           <span>{inlineNewsLanguage.flag} {inlineNewsLanguage.name}</span>
                         </button>
                         {article.url && (
@@ -1732,9 +1735,11 @@ export default function CommunityHome({ user }) {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="post-action-btn news-read-action-btn"
+                            aria-label={`Read article on ${article.source}`}
+                            title={`Read article on ${article.source}`}
                           >
-                            <i className="fa-solid fa-newspaper"></i>
-                            <span>Read on {article.source}</span>
+                            <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                            <span>Read</span>
                           </a>
                         )}
                         <button
@@ -1745,9 +1750,10 @@ export default function CommunityHome({ user }) {
                             window.scrollTo({ top: 350, behavior: 'smooth' });
                           }}
                           title="Share this news story to your wall and general feed"
+                          aria-label="Share this news story to your wall or feed"
                         >
-                          <i className="fa-solid fa-share-nodes"></i>
-                          <span>Share to My Wall / Feed</span>
+                          <i className="fa-solid fa-share" aria-hidden="true"></i>
+                          <span>Share</span>
                         </button>
                       </footer>
                     </article>

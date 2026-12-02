@@ -1,6 +1,7 @@
 // Import the functions you need from the SDKs you need
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { getAnalytics, isSupported } from 'firebase/analytics';
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -9,11 +10,19 @@ const firebaseConfig = {
   projectId: "giochat-7ff08",
   storageBucket: "giochat-7ff08.firebasestorage.app",
   messagingSenderId: "384987121915",
-  appId: "1:384987121915:web:02e89d0bb9858c4301c85e"
+  appId: "1:384987121915:web:02e89d0bb9858c4301c85e",
+  measurementId: "G-9HNCC0YZFX"
 };
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
+
+export const analytics = isSupported()
+  .then((supported) => (supported ? getAnalytics(app) : null))
+  .catch((error) => {
+    console.warn('Firebase Analytics is unavailable:', error);
+    return null;
+  });
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();

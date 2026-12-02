@@ -791,6 +791,12 @@
     transform: scale(0.96);
 }
 
+.messenger-pip-container:focus-visible,
+.whatsapp-pip-container:focus-visible {
+    outline: 3px solid #38bdf8;
+    outline-offset: 3px;
+}
+
 .messenger-pip-video,
 .whatsapp-pip-video {
     width: 100%;

@@ -198,6 +198,48 @@
     text-align: center;
 }
 
+.auth-success {
+    margin-top: 14px;
+    color: #10b981;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.28);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 0.84rem;
+    text-align: center;
+}
+
+.auth-text-button {
+    align-self: flex-end;
+    margin-top: 8px;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: #fbbf24;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.auth-text-button:hover {
+    color: #fcd34d;
+    text-decoration: underline;
+}
+
+:root[data-theme='light'] .auth-text-button {
+    color: #b45309;
+}
+
+.auth-back-button {
+    align-self: center;
+    margin-top: 14px;
+}
+
+.auth-card button:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
 .auth-divider {
     display: flex;
     align-items: center;

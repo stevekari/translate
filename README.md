@@ -30,6 +30,22 @@ npm run dev
 
 Starts on **http://localhost:5173**.
 
+## Password recovery email
+
+The login page can email a 6-digit recovery code. Configure SMTP on the backend before enabling it in production:
+
+```
+MAIL_HOST=smtp.your-provider.com
+MAIL_PORT=587
+MAIL_USERNAME=your-smtp-username
+MAIL_PASSWORD=your-smtp-password
+MAIL_FROM=verified-sender@your-domain.com
+MAIL_SMTP_AUTH=true
+MAIL_SMTP_STARTTLS=true
+```
+
+The code expires after 10 minutes, can be requested once per minute for an email address, and allows at most five incorrect attempts. Recovery records are stored in the application database, so use persistent storage in production.
+
 ## International voice and video calls
 
 WebRTC can connect directly when both users' networks allow it. For reliable calls between different countries, mobile carriers, and restrictive Wi-Fi networks, configure a public TURN relay before building the frontend. Use a managed TURN provider or run coturn on a server with a public IP.

@@ -88,6 +88,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const [error, setError] = useState('');
   const [isMutedAudio, setIsMutedAudio] = useState(false);
   const [isMutedVideo, setIsMutedVideo] = useState(false);
+  const [facingMode, setFacingMode] = useState('user');
 
   const callStateRef = useRef(callState);
   const callTypeRef = useRef(callType);
@@ -265,11 +266,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
             video: true,
           });
         } catch (basicErr) {
-          log('Video unavailable, falling back to voice only:', basicErr);
-          return await navigator.mediaDevices.getUserMedia({
-            audio: audioConstraints,
-            video: false,
-          });
+          // A video call must never be reported as video while sending audio only.
+          // Let the caller surface the media error and retry as a voice call.
+          throw basicErr;
         }
       }
     }
@@ -574,9 +573,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         answer,
       });
 
-      callStateRef.current = 'connected';
-      setCallState('connected');
-      callSounds.playConnectedSound();
       pendingOfferRef.current = null;
     } catch (err) {
       console.error('Failed to accept call:', err);
@@ -699,6 +695,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       }
 
       currentFacingModeRef.current = nextFacing;
+      setFacingMode(nextFacing);
 
       // Keep user's current mute state
       newVideoTrack.enabled = !isMutedVideo;
@@ -796,8 +793,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         log('Received call-answer signal');
         stopCallSounds();
         setIsRinging(false);
-        callStateRef.current = 'connected';
-        setCallState('connected');
+        callStateRef.current = 'connecting';
+        setCallState('connecting');
 
         if (timeoutRef.current) {
           window.clearTimeout(timeoutRef.current);
@@ -818,13 +815,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
               await peerRef.current.addIceCandidate(candidate).catch(() => {});
             }
             pendingIceCandidatesRef.current = [];
-            callStateRef.current = 'connected';
-            setCallState('connected');
             setIsRinging(false);
             stopCallSounds();
-            if (!signal.renegotiate) {
-              callSounds.playConnectedSound();
-            }
+            if (!signal.renegotiate) callSounds.playConnectedSound();
             log('Call answered, remote description set successfully');
           })
           .catch((err) => {
@@ -946,6 +939,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     toggleMuteAudio,
     toggleMuteVideo,
     switchCamera,
-    facingMode: currentFacingModeRef.current,
+    facingMode,
   };
 }

@@ -62,7 +62,7 @@ export default function CallPanel({
 
     const checkVideo = () => {
       const vTracks = remoteStream.getVideoTracks();
-      const active = vTracks.some((t) => t.enabled && t.readyState === 'live');
+      const active = vTracks.some((t) => t.enabled && t.readyState === 'live' && !t.muted);
       setHasRemoteVideo(active);
     };
 
@@ -108,13 +108,13 @@ export default function CallPanel({
   }, [remoteStream]);
 
   // Attach streams to main and PiP video elements based on isSwapped
-  // Directly set DOM node muted = (stream === localStream) to prevent mobile autoplay block & dark screen
+  // Keep video muted because remote audio is played separately by the audio element.
   useEffect(() => {
     const mainStream = isSwapped ? localStream : remoteStream;
     const pipStream = isSwapped ? remoteStream : localStream;
 
     if (mainVideoRef.current) {
-      mainVideoRef.current.muted = (mainStream === localStream);
+      mainVideoRef.current.muted = true;
       mainVideoRef.current.playsInline = true;
       if (mainStream) {
         if (mainVideoRef.current.srcObject !== mainStream) {
@@ -127,7 +127,7 @@ export default function CallPanel({
     }
 
     if (pipVideoRef.current) {
-      pipVideoRef.current.muted = (pipStream === localStream);
+      pipVideoRef.current.muted = true;
       pipVideoRef.current.playsInline = true;
       if (pipStream) {
         if (pipVideoRef.current.srcObject !== pipStream) {
@@ -239,7 +239,7 @@ export default function CallPanel({
             className={`messenger-main-video ${isMainVideoActive ? 'is-visible' : 'is-hidden'} ${isMainLocalFront ? 'is-mirrored' : ''}`}
             autoPlay
             playsInline
-            muted={isSwapped}
+            muted
             onLoadedMetadata={(e) => e.target.play().catch(() => {})}
           />
         )}
@@ -285,7 +285,14 @@ export default function CallPanel({
           <div
             className="messenger-pip-container"
             onClick={() => setIsSwapped((prev) => !prev)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                setIsSwapped((prev) => !prev);
+              }
+            }}
             title="Tap to swap view"
+            aria-label={`Swap video views. ${isSwapped ? 'Your video is main.' : `${friendDisplayName}'s video is main.`}`}
             role="button"
             tabIndex={0}
           >
@@ -294,7 +301,7 @@ export default function CallPanel({
               className={`messenger-pip-video ${isPipVideoActive ? 'is-visible' : 'is-hidden'} ${isPipLocalFront ? 'is-mirrored' : ''}`}
               autoPlay
               playsInline
-              muted={!isSwapped}
+              muted
               onLoadedMetadata={(e) => e.target.play().catch(() => {})}
             />
 

@@ -9,6 +9,7 @@ import com.stevechat.entity.User;
 import com.stevechat.repository.DeletedAccountRepository;
 import com.stevechat.repository.UserRepository;
 import com.stevechat.security.JwtUtil;
+import com.stevechat.service.PasswordRecoveryService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
@@ -29,19 +30,22 @@ public class AuthController {
     private final com.stevechat.security.PasswordValidator passwordValidator;
     private final com.stevechat.security.LoginAttemptService loginAttemptService;
     private final DeletedAccountRepository deletedAccountRepository;
+    private final PasswordRecoveryService passwordRecoveryService;
 
     public AuthController(UserRepository userRepository,
                           PasswordEncoder passwordEncoder,
                           JwtUtil jwtUtil,
                           com.stevechat.security.PasswordValidator passwordValidator,
                           com.stevechat.security.LoginAttemptService loginAttemptService,
-                          DeletedAccountRepository deletedAccountRepository) {
+                          DeletedAccountRepository deletedAccountRepository,
+                          PasswordRecoveryService passwordRecoveryService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
         this.passwordValidator = passwordValidator;
         this.loginAttemptService = loginAttemptService;
         this.deletedAccountRepository = deletedAccountRepository;
+        this.passwordRecoveryService = passwordRecoveryService;
     }
 
     @GetMapping({"/health", "/status"})
@@ -50,6 +54,18 @@ public class AuthController {
         status.put("status", "UP");
         status.put("timestamp", System.currentTimeMillis());
         return ResponseEntity.ok(status);
+    }
+
+    @PostMapping("/password-reset/request")
+    public ResponseEntity<?> requestPasswordReset(@RequestBody Map<String, String> request) {
+        return ResponseEntity.ok(Map.of("message", passwordRecoveryService.sendCode(request.get("email"))));
+    }
+
+    @PostMapping("/password-reset/confirm")
+    public ResponseEntity<?> confirmPasswordReset(@RequestBody Map<String, String> request) {
+        passwordRecoveryService.resetPassword(
+                request.get("email"), request.get("code"), request.get("newPassword"));
+        return ResponseEntity.ok(Map.of("message", "Your password has been updated. You can now sign in."));
     }
 
     @GetMapping({"/check-deleted", "/status/check-deleted"})

@@ -14,9 +14,9 @@ export default function IncomingCallPopup({ call, onAccept, onDecline }) {
     if ('Notification' in window && Notification.permission === 'granted') {
       try {
         const callerName = call.friend?.displayName || call.friend?.username || 'Someone';
-        const title = videoCall ? 'Incoming Messenger Video Call' : 'Incoming Messenger Audio Call';
+        const title = videoCall ? 'Incoming Gio Video Call' : 'Incoming Gio Audio Call';
         new Notification(title, {
-          body: `${callerName} is calling you on Messenger`,
+          body: `${callerName} is calling you on Gio`,
           icon: '/gc.png',
           tag: `call-${call.callId}`,
           renotify: true,
@@ -62,14 +62,14 @@ export default function IncomingCallPopup({ call, onAccept, onDecline }) {
       className="incoming-call-popup messenger-incoming-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={videoCall ? 'Incoming Messenger Video Call' : 'Incoming Messenger Audio Call'}
+      aria-label={videoCall ? 'Incoming Gio Video Call' : 'Incoming Gio Audio Call'}
     >
       <div className="incoming-call-backdrop" onClick={handleDecline} />
       <div className="incoming-call-card messenger-incoming-card ringing-pulse">
         {/* Messenger Call Type Pill */}
         <div className="messenger-incoming-type-pill">
           <i className={`fa-solid ${videoCall ? 'fa-video' : 'fa-phone'}`} />
-          <span>{videoCall ? 'Messenger Video Call' : 'Messenger Audio Call'}</span>
+          <span>{videoCall ? 'Gio Video Call' : 'Gio Audio Call'}</span>
         </div>
 
         {/* Messenger Avatar with Glowing Rings */}

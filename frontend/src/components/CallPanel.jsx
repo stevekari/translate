@@ -177,6 +177,9 @@ export default function CallPanel({
     localStream.getVideoTracks().some((t) => t.enabled && t.readyState === 'live') &&
     !isMutedVideo
   );
+  const hasLocalVideoTrack = Boolean(
+    localStream?.getVideoTracks().some((track) => track.readyState === 'live')
+  );
 
   const isMainVideoActive = isSwapped ? hasLocalVideo : Boolean(connected && hasRemoteVideo);
   const isPipVideoActive = isSwapped ? Boolean(connected && hasRemoteVideo) : hasLocalVideo;
@@ -207,7 +210,7 @@ export default function CallPanel({
         <div className="messenger-top-info">
           <div className="messenger-call-badge">
             <i className={`fa-solid ${showAnyVideo ? 'fa-video' : 'fa-phone'}`} />
-            <span>{showAnyVideo ? 'Messenger Video Call' : 'Messenger Audio Call'}</span>
+            <span>{showAnyVideo ? 'Gio Video Call' : 'Gio Audio Call'}</span>
           </div>
 
           <h2 className="messenger-call-peer-name">{friendDisplayName}</h2>
@@ -274,7 +277,7 @@ export default function CallPanel({
                   : calling
                   ? (isRinging ? 'Ringing...' : 'Calling...')
                   : incoming
-                    ? (showAnyVideo ? 'Incoming Messenger Video Call...' : 'Incoming Messenger Audio Call...')
+                    ? (showAnyVideo ? 'Incoming Gio Video Call...' : 'Incoming Gio Audio Call...')
                     : 'Connecting...'}
             </p>
           </div>
@@ -393,7 +396,7 @@ export default function CallPanel({
             )}
 
             {/* Flip / Switch Camera Button (Front / Back switch with zero dark screen) */}
-            {switchCamera && (
+            {switchCamera && hasLocalVideoTrack && (
               <button
                 type="button"
                 className="messenger-ctrl-btn btn-flip"

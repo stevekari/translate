@@ -165,8 +165,39 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     autoAcceptExecutedRef.current = false;
   }, [stopCallSounds, currentUserId]);
 
-  const getVideoTrackOnly = useCallback(async (facingMode = 'user') => {
+  const getVideoTrackOnly = useCallback(async (facingMode = 'user', avoidDeviceId = null) => {
     log('Getting video-only track for facingMode:', facingMode);
+    const takeVideoTrack = (stream) => {
+      const track = stream.getVideoTracks()[0];
+      if (!track) {
+        stream.getTracks().forEach((item) => item.stop());
+        return null;
+      }
+      const settings = track.getSettings?.() || {};
+      if (avoidDeviceId && settings.deviceId && settings.deviceId === avoidDeviceId) {
+        stream.getTracks().forEach((item) => item.stop());
+        return null;
+      }
+      if (settings.facingMode && settings.facingMode !== facingMode) {
+        stream.getTracks().forEach((item) => item.stop());
+        return null;
+      }
+      return { stream, track };
+    };
+
+    // On mobile, an ideal facingMode is only a hint and may silently return
+    // the camera already in use. Prefer an exact front/back request first.
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { exact: facingMode } },
+      });
+      const result = takeVideoTrack(stream);
+      if (result) return result;
+    } catch (e0) {
+      log('Exact facingMode request failed, trying ideal:', e0);
+    }
+
     // 1. Try ideal facingMode with standard mobile resolution
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -177,8 +208,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           height: { ideal: 720, max: 1080 },
         },
       });
-      const track = stream.getVideoTracks()[0];
-      if (track) return { stream, track };
+      const result = takeVideoTrack(stream);
+      if (result) return result;
     } catch (e1) {
       log('Ideal facingMode failed, trying basic facingMode:', e1);
     }
@@ -189,8 +220,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         audio: false,
         video: { facingMode },
       });
-      const track = stream.getVideoTracks()[0];
-      if (track) return { stream, track };
+      const result = takeVideoTrack(stream);
+      if (result) return result;
     } catch (e2) {
       log('Basic facingMode failed, trying enumerateDevices:', e2);
     }
@@ -200,23 +231,26 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       const devices = await navigator.mediaDevices.enumerateDevices();
       const videoDevices = devices.filter((d) => d.kind === 'videoinput');
       if (videoDevices.length > 0) {
-        let chosen = videoDevices.find((d) =>
+        let chosen = videoDevices.find((d) => d.deviceId !== avoidDeviceId && (
           facingMode === 'environment'
             ? /back|rear|environment/i.test(d.label)
             : /front|user/i.test(d.label)
-        );
-        if (!chosen) {
+        ));
+        if (!chosen && !avoidDeviceId) {
           chosen = facingMode === 'environment' && videoDevices.length > 1
             ? videoDevices[1]
             : videoDevices[0];
+        }
+        if (!chosen && avoidDeviceId) {
+          chosen = videoDevices.find((d) => d.deviceId && d.deviceId !== avoidDeviceId);
         }
         if (chosen?.deviceId) {
           const stream = await navigator.mediaDevices.getUserMedia({
             audio: false,
             video: { deviceId: { exact: chosen.deviceId } },
           });
-          const track = stream.getVideoTracks()[0];
-          if (track) return { stream, track };
+          const result = takeVideoTrack(stream);
+          if (result) return result;
         }
       }
     } catch (e3) {
@@ -225,12 +259,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
     // 4. Final fallback: simple video: true
     try {
+      if (avoidDeviceId) return { stream: null, track: null };
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: true,
       });
-      const track = stream.getVideoTracks()[0];
-      if (track) return { stream, track };
+      const result = takeVideoTrack(stream);
+      if (result) return result;
     } catch (e4) {
       log('Final video fallback failed:', e4);
     }
@@ -684,36 +719,24 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   const switchCamera = useCallback(async () => {
     if (!peerRef.current || !localStreamRef.current) return;
+    let acquiredTrack = null;
     try {
       const nextFacing = currentFacingModeRef.current === 'user' ? 'environment' : 'user';
+      const oldVideoTracks = localStreamRef.current.getVideoTracks();
+      const currentDeviceId = oldVideoTracks[0]?.getSettings?.().deviceId;
 
-      // 1. Fetch the new video track FIRST, keeping the existing track untouched if it fails
-      const { track: newVideoTrack } = await getVideoTrackOnly(nextFacing);
+      // Acquire and replace the camera before stopping the old track so a failed
+      // mobile camera change leaves the current video running.
+      const { track: newVideoTrack } = await getVideoTrackOnly(nextFacing, currentDeviceId);
       if (!newVideoTrack) {
         log('Could not obtain new camera track for facingMode', nextFacing);
+        setError('Could not switch camera. Check camera permissions and try again.');
         return;
       }
-
-      currentFacingModeRef.current = nextFacing;
-      setFacingMode(nextFacing);
-
-      // Keep user's current mute state
+      acquiredTrack = newVideoTrack;
       newVideoTrack.enabled = !isMutedVideo;
-
-      // 2. Now stop and remove old video tracks cleanly
-      const oldVideoTracks = localStreamRef.current.getVideoTracks();
-      oldVideoTracks.forEach((t) => {
-        try {
-          t.stop();
-        } catch (_) {}
-        localStreamRef.current.removeTrack(t);
-      });
-
-      // 3. Add new video track to local stream
       localStreamRef.current.addTrack(newVideoTrack);
-      setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
 
-      // 4. Replace track on RTCRtpSender
       const senders = peerRef.current.getSenders ? peerRef.current.getSenders() : [];
       let videoSender = senders.find((s) => s.track && s.track.kind === 'video');
       if (!videoSender) {
@@ -725,9 +748,24 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       } else if (typeof peerRef.current.addTrack === 'function') {
         peerRef.current.addTrack(newVideoTrack, localStreamRef.current);
       }
+
+      oldVideoTracks.forEach((track) => {
+        localStreamRef.current.removeTrack(track);
+        track.stop();
+      });
+      currentFacingModeRef.current = nextFacing;
+      setFacingMode(nextFacing);
+      setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+      acquiredTrack = null;
+      setError('');
       log('Successfully switched camera to', nextFacing);
     } catch (err) {
       console.warn('Switch camera error:', err);
+      if (acquiredTrack) {
+        localStreamRef.current?.removeTrack(acquiredTrack);
+        acquiredTrack.stop();
+      }
+      setError('Could not switch camera. Check camera permissions and try again.');
     }
   }, [isMutedVideo, getVideoTrackOnly]);
 

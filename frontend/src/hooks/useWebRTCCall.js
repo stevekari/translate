@@ -85,6 +85,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const [isRinging, setIsRinging] = useState(true);
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
+  const [remoteMediaVersion, setRemoteMediaVersion] = useState(0);
   const [error, setError] = useState('');
   const [isMutedAudio, setIsMutedAudio] = useState(false);
   const [isMutedVideo, setIsMutedVideo] = useState(false);
@@ -96,6 +97,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const callStateRef = useRef(callState);
   const callTypeRef = useRef(callType);
   const sendSignalRef = useRef(sendSignal);
+  const currentUserIdRef = useRef(currentUserId);
+
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+  }, [currentUserId]);
 
   useEffect(() => {
     callStateRef.current = callState;
@@ -152,6 +158,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     setLocalStream(null);
     setRemoteStream(null);
     remoteStreamRef.current = null;
+    setRemoteMediaVersion(0);
     callStateRef.current = 'idle';
     setCallState('idle');
     callTypeRef.current = null;
@@ -268,6 +275,10 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   const getMediaStream = useCallback(async (type, facingMode = 'user') => {
     log('Getting media stream for', type, 'facingMode', facingMode);
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      throw new Error('Camera and microphone require a secure HTTPS connection.');
+    }
+
     const audioConstraints = {
       echoCancellation: true,
       noiseSuppression: true,
@@ -281,25 +292,35 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           audio: audioConstraints,
           video: {
             facingMode: { ideal: facingMode },
-            width: { ideal: 1280, max: 1920 },
-            height: { ideal: 720, max: 1080 },
-            frameRate: { ideal: 30, max: 30 },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
           },
         });
       } catch (err) {
-        log('Advanced video constraints failed, trying basic video:', err);
+        log('HD video constraints failed, trying basic video:', err);
         try {
           return await navigator.mediaDevices.getUserMedia({
             audio: audioConstraints,
             video: true,
           });
         } catch (basicErr) {
-          // Graceful fallback: allow audio-only local capture so the user can STILL see remote peer's camera!
-          log('Camera unavailable, falling back to audio-only while receiving remote video:', basicErr);
-          return await navigator.mediaDevices.getUserMedia({
-            audio: audioConstraints,
-            video: false,
-          });
+          // Brief retry in case camera hardware was still releasing from a previous modal/tab
+          await new Promise((resolve) => setTimeout(resolve, 180));
+          try {
+            return await navigator.mediaDevices.getUserMedia({
+              audio: audioConstraints,
+              video: true,
+            });
+          } catch (retryErr) {
+            // Graceful fallback: allow audio-only local capture so the user can STILL see remote peer's camera!
+            log('Camera unavailable, falling back to audio-only while receiving remote video:', retryErr || basicErr);
+            const audioOnlyStream = await navigator.mediaDevices.getUserMedia({
+              audio: audioConstraints,
+              video: false,
+            });
+            audioOnlyStream._cameraUnavailable = true;
+            return audioOnlyStream;
+          }
         }
       }
     }
@@ -318,10 +339,20 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     }
   }, []);
 
-  const triggerRealIceRestart = useCallback(async () => {
+  const triggerRealIceRestart = useCallback(async (allowRequestFallback = false) => {
     const peer = peerRef.current;
     if (!peer || !callIdRef.current) return;
-    if (!isCallerRef.current) return; // Caller initiates ICE restart to prevent offer glare
+    if (!isCallerRef.current) {
+      if (allowRequestFallback) {
+        log('Requesting caller to perform ICE restart');
+        sendSignalRef.current?.({
+          callType: 'ice-restart-request',
+          callId: callIdRef.current,
+          callerId: callerIdRef.current || currentUserId,
+        });
+      }
+      return;
+    }
     try {
       log('Performing real ICE restart offer across networks');
       const offer = await peer.createOffer({ iceRestart: true });
@@ -370,16 +401,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     };
 
     peer.ontrack = (event) => {
-      log('Received remote track', event.track.kind, 'id:', event.track.id);
-      stopCallSounds();
-      setIsRinging(false);
-      callStateRef.current = 'connected';
-      setCallState('connected');
-
-      if (timeoutRef.current) {
-        window.clearTimeout(timeoutRef.current);
-        timeoutRef.current = null;
-      }
+      log('Received remote track', event.track.kind, 'id:', event.track.id, 'muted:', event.track.muted);
 
       if (!remoteStreamRef.current) {
         remoteStreamRef.current = new MediaStream();
@@ -391,15 +413,25 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         remoteStreamRef.current.addTrack(event.track);
       }
 
-      const publishRemoteStream = () => {
-        if (!remoteStreamRef.current) return;
-        // Always emit a new MediaStream reference so React re-renders CallPanel immediately when video arrives
-        setRemoteStream(new MediaStream(remoteStreamRef.current.getTracks()));
+      // Keep the SAME MediaStream reference so <video>.srcObject never resets mid-call,
+      // and bump remoteMediaVersion so CallPanel re-checks newly added/unmuted tracks.
+      const notifyTrackChange = () => {
+        setRemoteStream(remoteStreamRef.current);
+        setRemoteMediaVersion((v) => v + 1);
       };
 
-      event.track.onunmute = publishRemoteStream;
-      event.track.onended = publishRemoteStream;
-      publishRemoteStream();
+      event.track.onunmute = () => {
+        notifyTrackChange();
+        if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') {
+          stopCallSounds();
+          setIsRinging(false);
+          callStateRef.current = 'connected';
+          setCallState('connected');
+        }
+      };
+      event.track.onmute = notifyTrackChange;
+      event.track.onended = notifyTrackChange;
+      notifyTrackChange();
 
       if (event.track.kind === 'video') {
         callTypeRef.current = 'video';
@@ -474,6 +506,19 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
     stream.getTracks().forEach((track) => peer.addTrack(track, stream));
 
+    // Explicitly ensure bidirectional sendrecv when sending local video & audio tracks
+    if (typeof peer.getTransceivers === 'function') {
+      const hasLocalCam = stream.getVideoTracks().length > 0;
+      peer.getTransceivers().forEach((tr) => {
+        const kind = tr.sender?.track?.kind || tr.receiver?.track?.kind;
+        if (kind === 'video' && hasLocalCam && tr.direction !== 'sendrecv') {
+          try {
+            tr.direction = 'sendrecv';
+          } catch {}
+        }
+      });
+    }
+
     // Caller ensures a bidirectional video transceiver exists so audio calls can seamlessly upgrade to video
     if (!remoteOffer) {
       const hasVideoSender = peer.getSenders?.().some((s) => s.track?.kind === 'video');
@@ -484,6 +529,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           log('Transceiver add error:', tErr);
         }
       }
+    }
+
+    if (stream._cameraUnavailable && type === 'video') {
+      setIsMutedVideo(true);
+      setError('Camera unavailable or blocked — tap Video to retry camera access.');
     }
 
     peerRef.current = peer;
@@ -527,7 +577,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       callerIdRef.current = currentUserId;
       seenCandidatesRef.current.clear();
       handledEventsRef.current.clear();
-      timeoutRef.current = window.setTimeout(() => closePeer(true), 60000);
 
       const peer = await createPeer(type, null);
       log('Peer created, creating offer');
@@ -614,6 +663,15 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         answer,
       });
 
+      if (localStreamRef.current?._cameraUnavailable) {
+        sendSignalRef.current?.({
+          callType: 'media-toggle',
+          callId: callIdRef.current,
+          mediaType: 'voice',
+          videoEnabled: false,
+        });
+      }
+
       pendingOfferRef.current = null;
     } catch (err) {
       console.error('Failed to accept call:', err);
@@ -655,6 +713,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
       setCallType('video');
       setIsMutedVideo(false);
+      setError('');
 
       if (peerRef.current) {
         const transceivers = peerRef.current.getTransceivers ? peerRef.current.getTransceivers() : [];
@@ -909,6 +968,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           callTypeRef.current = 'video';
           setCallType('video');
         }
+      } else if (signal.callType === 'ice-restart-request') {
+        if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
+        if (isCallerRef.current) {
+          triggerRealIceRestart(false);
+        }
       } else if (signal.callType === 'call-end') {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         log('Remote ended or cancelled call, tearing down local call');
@@ -917,7 +981,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         closePeer(false);
       }
     },
-    [acceptCall, addIceCandidateSafe, autoAccept, closePeer, conversationId, currentUserId, stopCallSounds, t]
+    [acceptCall, addIceCandidateSafe, autoAccept, closePeer, conversationId, currentUserId, stopCallSounds, t, triggerRealIceRestart]
   );
 
   // Handle incoming signals passed via Chat's room WebSocket
@@ -959,23 +1023,18 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     }
   }, [autoAccept, acceptCall, stopCallSounds, initialOffer]);
 
-  // Ringing timeout for unanswered incoming calls
-  useEffect(() => {
-    if (callState !== 'incoming') return undefined;
-    const timeoutId = window.setTimeout(() => closePeer(true), 60000);
-    return () => window.clearTimeout(timeoutId);
-  }, [callState, closePeer]);
+  // Manual-only hangup: never auto-end unanswered calls; keep open until caller or callee taps End/Decline
 
-  // Teardown cleanup on page unmount / navigation
+  // Teardown cleanup only on true component unmount
   useEffect(() => {
     return () => {
-      stopCallSounds();
+      callSounds.stop();
       const activeCallId = callIdRef.current || pendingOfferRef.current?.callId;
       if (callStateRef.current !== 'idle' && activeCallId) {
         sendSignalRef.current?.({
           callType: 'call-end',
           callId: activeCallId,
-          callerId: callerIdRef.current || pendingOfferRef.current?.callerId || currentUserId,
+          callerId: callerIdRef.current || pendingOfferRef.current?.callerId || currentUserIdRef.current,
           mediaType: callTypeRef.current || pendingOfferRef.current?.mediaType || 'voice',
           status: callStateRef.current === 'connected' ? 'completed' : 'missed',
         });
@@ -985,7 +1044,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
       if (iceRestartTimerRef.current) window.clearTimeout(iceRestartTimerRef.current);
     };
-  }, [stopCallSounds, currentUserId]);
+  }, []);
 
   return {
     callState,
@@ -993,13 +1052,14 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     isRinging,
     localStream,
     remoteStream,
+    remoteMediaVersion,
     error,
     isMutedAudio,
     isMutedVideo,
     remoteVideoEnabled,
     iceState,
     isFlippingCamera,
-    retryConnection: triggerRealIceRestart,
+    retryConnection: () => triggerRealIceRestart(true),
     startCall,
     acceptCall: () => acceptCall(),
     endCall: () => closePeer(true),

@@ -466,13 +466,5 @@ export function useIncomingCallNotifications(userId, onMessage) {
     setIncomingCall(null);
   }, [incomingCall]);
 
-  useEffect(() => {
-    if (!incomingCall) return undefined;
-    const timeoutId = window.setTimeout(() => {
-      declineCall();
-    }, 55000);
-    return () => window.clearTimeout(timeoutId);
-  }, [incomingCall?.callId, declineCall]);
-
   return { incomingCall, dismissCall, declineCall, clientRef };
 }

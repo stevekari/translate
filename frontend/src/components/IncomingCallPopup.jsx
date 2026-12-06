@@ -24,21 +24,7 @@ export default function IncomingCallPopup({ call, onAccept, onDecline }) {
       } catch {}
     }
 
-    // Keyboard shortcuts for effortless answering: Enter/Space to Accept, Esc to Decline
-    const handleKeyDown = (e) => {
-      if (e.key === 'Enter' || e.key === ' ' || e.key === 'a' || e.key === 'A') {
-        e.preventDefault();
-        handleAccept();
-      } else if (e.key === 'Escape' || e.key === 'd' || e.key === 'D') {
-        e.preventDefault();
-        handleDecline();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       callSounds.stop();
     };
   }, [call?.callId, call?.friend?.displayName, call?.friend?.username, t, videoCall]);
@@ -64,7 +50,7 @@ export default function IncomingCallPopup({ call, onAccept, onDecline }) {
       aria-modal="true"
       aria-label={videoCall ? 'Incoming Gio Video Call' : 'Incoming Gio Audio Call'}
     >
-      <div className="incoming-call-backdrop" onClick={handleDecline} />
+      <div className="incoming-call-backdrop" />
       <div className="incoming-call-card messenger-incoming-card ringing-pulse">
         {/* Messenger Call Type Pill */}
         <div className="messenger-incoming-type-pill">

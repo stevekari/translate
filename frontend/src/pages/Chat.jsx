@@ -74,7 +74,30 @@ export default function Chat({ currentUserId, currentUser }) {
   const [friend, setFriend] = useState(selectedFriend ?? null);
   const [loading, setLoading] = useState(true);
   const [sidebarLoading, setSidebarLoading] = useState(true);
+  const callSignalQueueRef = useRef([]);
+  const signalDrainingRef = useRef(false);
   const [callSignal, setCallSignal] = useState(location.state?.incomingCall ?? null);
+
+  const handleIncomingCallSignal = useCallback((signal) => {
+    if (!signal) return;
+    const stampedSignal = { ...signal, _seq: `${Date.now()}-${Math.random()}` };
+    if (!signalDrainingRef.current) {
+      signalDrainingRef.current = true;
+      setCallSignal(stampedSignal);
+    } else {
+      callSignalQueueRef.current.push(stampedSignal);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (callSignalQueueRef.current.length > 0) {
+      const nextSignal = callSignalQueueRef.current.shift();
+      signalDrainingRef.current = true;
+      setCallSignal(nextSignal);
+    } else {
+      signalDrainingRef.current = false;
+    }
+  }, [callSignal]);
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingMessage, setEditingMessage] = useState(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState(null);
@@ -439,7 +462,7 @@ export default function Chat({ currentUserId, currentUser }) {
     sendDelete,
     sendReaction,
     sendCallSignal,
-  } = useWebSocket(conversationId, handleIncoming, setCallSignal, handleReceipt);
+  } = useWebSocket(conversationId, handleIncoming, handleIncomingCallSignal, handleReceipt);
 
 
   const handleSend = useCallback(
@@ -1281,6 +1304,7 @@ export default function Chat({ currentUserId, currentUser }) {
           isRinging={call.isRinging}
           localStream={call.localStream}
           remoteStream={call.remoteStream}
+          remoteMediaVersion={call.remoteMediaVersion}
           error={call.error}
           friend={friend}
           currentUser={currentUser}

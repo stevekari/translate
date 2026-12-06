@@ -18,52 +18,53 @@
 @import './styles/weather.css';
 @import './styles/mobileMenu.css';
 
-/* LIGHT THEME - default */
-:root {
-  --bg: #faf8f2;
+/* LIGHT THEME - crisp modern web palette */
+:root,
+:root[data-theme='light'] {
+  --bg: #f4f6f9;
   --surface: #ffffff;
-  --surface-hi: #f5f2e8;
-  --border: #e6dfcf;
-  --text: #1c1811;
-  --text-muted: #857b68;
-  --accent: #d97706;
-  --accent-hover: #b45309;
-  --accent-soft: rgba(217, 119, 6, 0.14);
-  --accent-gold: #f59e0b;
-  --accent-yellow: #eab308;
-  --warn: #eab308;
+  --surface-hi: #edf2f7;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --accent: #1d9bf0;
+  --accent-hover: #0284c7;
+  --accent-soft: rgba(29, 155, 240, 0.14);
+  --accent-gold: #38bdf8;
+  --accent-yellow: #60a5fa;
+  --warn: #f59e0b;
   --danger: #ef4444;
-  --success: #10b981;
+  --success: #22c55e;
   --radius: 14px;
   --radius-sm: 8px;
   --radius-pill: 9999px;
   --font-display: 'Space Grotesk', sans-serif;
   --font-body: 'Inter', sans-serif;
-  --bg-image-opacity: 0.18;
+  --bg-image-opacity: 0.12;
   --bg-blur: 2px;
 }
 
-/* DARK THEME - warm yellowish gold luxury design */
+/* DARK THEME - sleek slate-midnight web palette */
 [data-theme='dark'] {
-  --bg: #12100c;
-  --surface: #1a1712;
-  --surface-hi: #252019;
-  --border: #3b3226;
-  --text: #fdfaf3;
-  --text-muted: #a69c8a;
-  --accent: #f59e0b;
-  --accent-hover: #fbbf24;
-  --accent-soft: rgba(245, 158, 11, 0.22);
-  --accent-gold: #fbbf24;
-  --accent-yellow: #fde047;
-  --bg-image-opacity: 0.85;
+  --bg: #0b0f17;
+  --surface: #111827;
+  --surface-hi: #1a2234;
+  --border: rgba(148, 163, 184, 0.18);
+  --text: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent: #1d9bf0;
+  --accent-hover: #38bdf8;
+  --accent-soft: rgba(29, 155, 240, 0.2);
+  --accent-gold: #38bdf8;
+  --accent-yellow: #60a5fa;
+  --bg-image-opacity: 0.55;
   --bg-blur: 3px;
 }
 
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: rgba(245, 158, 11, 0.35) transparent;
+  scrollbar-color: rgba(29, 155, 240, 0.35) transparent;
 }
 
 html {
@@ -83,7 +84,7 @@ html {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(245, 158, 11, 0.35);
+  background: rgba(29, 155, 240, 0.32);
   border-radius: 9999px;
   border: 1.5px solid transparent;
   background-clip: padding-box;
@@ -91,50 +92,50 @@ html {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 158, 11, 0.75);
+  background: rgba(29, 155, 240, 0.68);
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:active {
-  background: #fbbf24;
+  background: #1d9bf0;
   background-clip: padding-box;
 }
 
 [data-theme='light'] * {
-  scrollbar-color: rgba(217, 119, 6, 0.3) transparent;
+  scrollbar-color: rgba(29, 155, 240, 0.28) transparent;
 }
 
 [data-theme='light'] ::-webkit-scrollbar-thumb {
-  background: rgba(217, 119, 6, 0.3);
+  background: rgba(29, 155, 240, 0.28);
   background-clip: padding-box;
 }
 
 [data-theme='light'] ::-webkit-scrollbar-thumb:hover {
-  background: rgba(217, 119, 6, 0.7);
+  background: rgba(29, 155, 240, 0.65);
   background-clip: padding-box;
 }
 
 [data-theme='light'] ::-webkit-scrollbar-thumb:active {
-  background: #b45309;
+  background: #0284c7;
   background-clip: padding-box;
 }
 
 [data-theme='dark'] * {
-  scrollbar-color: rgba(245, 158, 11, 0.38) transparent;
+  scrollbar-color: rgba(56, 189, 248, 0.35) transparent;
 }
 
 [data-theme='dark'] ::-webkit-scrollbar-thumb {
-  background: rgba(245, 158, 11, 0.38);
+  background: rgba(56, 189, 248, 0.35);
   background-clip: padding-box;
 }
 
 [data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
-  background: rgba(251, 191, 36, 0.8);
+  background: rgba(56, 189, 248, 0.72);
   background-clip: padding-box;
 }
 
 [data-theme='dark'] ::-webkit-scrollbar-thumb:active {
-  background: #fde047;
+  background: #38bdf8;
   background-clip: padding-box;
 }
 

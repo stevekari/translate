@@ -733,14 +733,151 @@
     transform: scaleX(-1);
 }
 
+.whatsapp-stream-video {
+    object-fit: cover;
+    background: #0b0f17;
+    transition: opacity 0.22s ease, transform 0.2s ease;
+}
+
+.whatsapp-stream-video.wa-slot-main {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 6;
+    opacity: 1;
+}
+
+.whatsapp-stream-video.wa-slot-pip {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 74px);
+    right: 16px;
+    width: 118px;
+    height: 168px;
+    border-radius: 18px;
+    border: 2px solid rgba(255, 255, 255, 0.88);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
+    z-index: 26;
+    cursor: pointer;
+    touch-action: none;
+    opacity: 1;
+}
+
+.whatsapp-stream-video.wa-slot-pip.pip-top-left {
+    top: calc(env(safe-area-inset-top, 0px) + 74px);
+    left: 16px;
+    right: auto;
+    bottom: auto;
+}
+
+.whatsapp-stream-video.wa-slot-pip.pip-bottom-right {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 124px);
+    right: 16px;
+    left: auto;
+}
+
+.whatsapp-stream-video.wa-slot-pip.pip-bottom-left {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 124px);
+    left: 16px;
+    right: auto;
+}
+
+.whatsapp-stream-video.wa-slot-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.whatsapp-stream-video.is-mirrored {
+    transform: scaleX(-1);
+}
+
+.whatsapp-stream-video.effect-bright,
 .whatsapp-main-video.effect-bright,
 .whatsapp-pip-video.effect-bright {
     filter: brightness(1.12) contrast(1.06) saturate(1.08);
 }
 
+.whatsapp-stream-video.effect-warm,
 .whatsapp-main-video.effect-warm,
 .whatsapp-pip-video.effect-warm {
     filter: brightness(1.06) saturate(1.16) sepia(0.08);
+}
+
+.wa-pip-swap-fab {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 210px);
+    right: 22px;
+    z-index: 28;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(15, 23, 42, 0.72);
+    color: #ffffff;
+    font-size: 0.74rem;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+
+.wa-pip-swap-fab.pip-top-left {
+    left: 22px;
+    right: auto;
+}
+
+.wa-pip-swap-fab.pip-bottom-right {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 132px);
+    right: 22px;
+}
+
+.wa-pip-swap-fab.pip-bottom-left {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 132px);
+    left: 22px;
+    right: auto;
+}
+
+.wa-retry-video-pill {
+    pointer-events: auto;
+    margin-top: 6px;
+    padding: 5px 12px;
+    border-radius: 9999px;
+    border: 1px solid rgba(37, 211, 102, 0.45);
+    background: rgba(17, 27, 33, 0.85);
+    color: #4ade80;
+    font-size: 0.74rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.wa-retry-video-pill:hover {
+    background: #25d366;
+    color: #0b141a;
+}
+
+@media (max-width: 640px) {
+    .whatsapp-stream-video.wa-slot-pip {
+        top: calc(env(safe-area-inset-top, 0px) + 70px);
+        right: 12px;
+        width: 102px;
+        height: 146px;
+        border-radius: 14px;
+    }
+
+    .wa-pip-swap-fab {
+        top: calc(env(safe-area-inset-top, 0px) + 184px);
+        right: 18px;
+    }
 }
 
 /* Big Avatar Card (Facebook Messenger Style) */

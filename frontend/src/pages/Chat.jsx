@@ -1288,9 +1288,12 @@ export default function Chat({ currentUserId, currentUser }) {
           isMutedVideo={call.isMutedVideo}
           remoteVideoEnabled={call.remoteVideoEnabled}
           facingMode={call.facingMode}
+          isFlippingCamera={call.isFlippingCamera}
+          iceState={call.iceState}
           toggleMuteAudio={call.toggleMuteAudio}
           toggleMuteVideo={call.toggleMuteVideo}
           switchCamera={call.switchCamera}
+          onRetryIce={call.retryConnection}
           onAccept={call.acceptCall}
           onEnd={call.callState === 'incoming' ? call.rejectCall : call.endCall}
         />

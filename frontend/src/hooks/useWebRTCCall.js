@@ -14,6 +14,24 @@ const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:global.stun.twilio.com:3478' },
 ];
 
+const PUBLIC_FALLBACK_TURN_SERVER = {
+  urls: [
+    'turn:openrelay.metered.ca:80',
+    'turn:openrelay.metered.ca:443',
+    'turn:openrelay.metered.ca:443?transport=tcp',
+    'turns:openrelay.metered.ca:443?transport=tcp',
+  ],
+  username: 'openrelayproject',
+  credential: 'openrelayproject',
+};
+
+function hasTurnEntry(servers) {
+  return Array.isArray(servers) && servers.some((s) => {
+    const urls = Array.isArray(s?.urls) ? s.urls.join(',') : String(s?.urls || '');
+    return urls.toLowerCase().includes('turn:');
+  });
+}
+
 let cachedIceServersPromise = null;
 let cachedIceServersTimestamp = 0;
 
@@ -51,13 +69,15 @@ async function fetchIceServersConfig() {
       const res = await Promise.race([api.get('/calls/ice-servers'), timeoutPromise]);
       const backendServers = res?.data?.iceServers;
       if (Array.isArray(backendServers) && backendServers.length > 0) {
-        return backendServers;
+        return hasTurnEntry(backendServers)
+          ? backendServers
+          : [...backendServers, PUBLIC_FALLBACK_TURN_SERVER];
       }
     } catch (err) {
-      if (DEBUG) console.warn('[WebRTCCall] Using fallback STUN servers:', err?.message || err);
+      if (DEBUG) console.warn('[WebRTCCall] Using fallback STUN/TURN servers:', err?.message || err);
     }
 
-    return servers;
+    return hasTurnEntry(servers) ? servers : [...servers, PUBLIC_FALLBACK_TURN_SERVER];
   })();
 
   return cachedIceServersPromise;
@@ -79,6 +99,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const callerIdRef = useRef(null);
   const isCallerRef = useRef(false);
   const autoAcceptExecutedRef = useRef(false);
+  const acceptingCallIdRef = useRef(null);
+  const lastInitialOfferIdRef = useRef(null);
 
   const [callState, setCallState] = useState('idle'); // 'idle' | 'calling' | 'incoming' | 'connecting' | 'connected'
   const [callType, setCallType] = useState(null); // 'voice' | 'video'
@@ -176,6 +198,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     callIdRef.current = null;
     isCallerRef.current = false;
     autoAcceptExecutedRef.current = false;
+    acceptingCallIdRef.current = null;
+    lastInitialOfferIdRef.current = null;
   }, [stopCallSounds, currentUserId]);
 
   const getVideoTrackOnly = useCallback(async (requestedFacing = 'user', avoidDeviceId = null, strictFacingCheck = false) => {
@@ -380,7 +404,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
     const peer = new RTCPeerConnection({
       iceServers,
-      iceCandidatePoolSize: 10,
+      iceCandidatePoolSize: 4,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
     });
@@ -422,7 +446,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
       event.track.onunmute = () => {
         notifyTrackChange();
-        if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') {
+        if (
+          peer.iceConnectionState === 'connected' ||
+          peer.iceConnectionState === 'completed' ||
+          (event.track.kind === 'video' && !event.track.muted)
+        ) {
           stopCallSounds();
           setIsRinging(false);
           callStateRef.current = 'connected';
@@ -564,7 +592,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   const startCall = useCallback(async (type) => {
     log('Attempting to start call, current state:', callStateRef.current);
-    if (callStateRef.current !== 'idle') return;
+    if (callStateRef.current !== 'idle' || peerRef.current) return;
     try {
       setError('');
       isCallerRef.current = true;
@@ -609,6 +637,15 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       log('Cannot accept call: no valid offer signal available', offerSignal);
       return;
     }
+    if (acceptingCallIdRef.current === offerSignal.callId) {
+      log('Ignoring duplicate acceptCall for active offer ID', offerSignal.callId);
+      return;
+    }
+    if (peerRef.current && callIdRef.current === offerSignal.callId) {
+      log('Peer connection already established for offer ID', offerSignal.callId);
+      return;
+    }
+    acceptingCallIdRef.current = offerSignal.callId;
     try {
       log('Accepting call with offer ID', offerSignal.callId);
       isCallerRef.current = false;
@@ -1002,9 +1039,25 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     return () => window.removeEventListener('giochat-call-signal', onGlobalCallSignal);
   }, [processIncomingSignal]);
 
+  const lastConvIdRef = useRef(conversationId);
+
+  // Reset peer/state cleanly only if user switches to a different conversation without unmounting Chat
+  useEffect(() => {
+    if (lastConvIdRef.current && String(lastConvIdRef.current) !== String(conversationId)) {
+      if (callStateRef.current !== 'idle') {
+        closePeer(false);
+      }
+      lastInitialOfferIdRef.current = null;
+      acceptingCallIdRef.current = null;
+      autoAcceptExecutedRef.current = false;
+    }
+    lastConvIdRef.current = conversationId;
+  }, [conversationId, closePeer]);
+
   // Initial auto-accept check if offer was preloaded in navigation state
   useEffect(() => {
-    if (initialOffer?.offer && autoAccept && !autoAcceptExecutedRef.current) {
+    if (initialOffer?.offer && autoAccept && !autoAcceptExecutedRef.current && lastInitialOfferIdRef.current !== initialOffer.callId) {
+      lastInitialOfferIdRef.current = initialOffer.callId;
       autoAcceptExecutedRef.current = true;
       callIdRef.current = initialOffer.callId;
       callerIdRef.current = initialOffer.callerId || initialOffer.senderId;

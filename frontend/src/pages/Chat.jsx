@@ -78,6 +78,12 @@ export default function Chat({ currentUserId, currentUser }) {
   const signalDrainingRef = useRef(false);
   const [callSignal, setCallSignal] = useState(location.state?.incomingCall ?? null);
 
+  useEffect(() => {
+    if (location.state?.incomingCall?.callId) {
+      setCallSignal(location.state.incomingCall);
+    }
+  }, [location.state?.incomingCall]);
+
   const handleIncomingCallSignal = useCallback((signal) => {
     if (!signal) return;
     const stampedSignal = { ...signal, _seq: `${Date.now()}-${Math.random()}` };

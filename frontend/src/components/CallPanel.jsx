@@ -610,19 +610,17 @@ export default function CallPanel({
           autoPlay
           playsInline
           muted
-          onMouseDown={!isDualMode && mainSlotRole !== 'remote' ? handlePipPointerDown : undefined}
-          onMouseUp={!isDualMode && mainSlotRole !== 'remote' ? handlePipPointerUp : undefined}
-          onTouchStart={!isDualMode && mainSlotRole !== 'remote' ? handlePipPointerDown : undefined}
-          onTouchEnd={!isDualMode && mainSlotRole !== 'remote' ? handlePipPointerUp : undefined}
-          onClick={(e) => {
-            e.target?.play?.().catch(() => {});
-            if (isDualMode) {
-              e.stopPropagation();
-              setIsSwapped((prev) => !prev);
-            } else if (mainSlotRole !== 'remote') {
-              e.stopPropagation();
-            }
-          }}
+            onPointerDown={!isDualMode && mainSlotRole !== 'remote' ? handlePipPointerDown : undefined}
+            onPointerUp={!isDualMode && mainSlotRole !== 'remote' ? handlePipPointerUp : undefined}
+            onClick={(e) => {
+              e.target?.play?.().catch(() => {});
+              if (isDualMode) {
+                e.stopPropagation();
+                setIsSwapped((prev) => !prev);
+              } else if (mainSlotRole !== 'remote') {
+                e.stopPropagation();
+              }
+            }}
           onLoadedMetadata={(e) => {
             applyMobileVideoAttrs(e.target);
             e.target.play().catch(() => {});
@@ -644,19 +642,17 @@ export default function CallPanel({
           autoPlay
           playsInline
           muted
-          onMouseDown={!isDualMode && mainSlotRole !== 'local' ? handlePipPointerDown : undefined}
-          onMouseUp={!isDualMode && mainSlotRole !== 'local' ? handlePipPointerUp : undefined}
-          onTouchStart={!isDualMode && mainSlotRole !== 'local' ? handlePipPointerDown : undefined}
-          onTouchEnd={!isDualMode && mainSlotRole !== 'local' ? handlePipPointerUp : undefined}
-          onClick={(e) => {
-            e.target?.play?.().catch(() => {});
-            if (isDualMode) {
-              e.stopPropagation();
-              setIsSwapped((prev) => !prev);
-            } else if (mainSlotRole !== 'local') {
-              e.stopPropagation();
-            }
-          }}
+            onPointerDown={!isDualMode && mainSlotRole !== 'local' ? handlePipPointerDown : undefined}
+            onPointerUp={!isDualMode && mainSlotRole !== 'local' ? handlePipPointerUp : undefined}
+            onClick={(e) => {
+              e.target?.play?.().catch(() => {});
+              if (isDualMode) {
+                e.stopPropagation();
+                setIsSwapped((prev) => !prev);
+              } else if (mainSlotRole !== 'local') {
+                e.stopPropagation();
+              }
+            }}
           onLoadedMetadata={(e) => {
             applyMobileVideoAttrs(e.target);
             e.target.play().catch(() => {});

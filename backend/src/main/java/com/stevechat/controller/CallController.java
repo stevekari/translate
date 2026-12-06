@@ -98,7 +98,25 @@ public class CallController {
             iceServers.addAll(fetchMeteredTurnServers(meteredAppName.trim(), meteredApiKey.trim()));
         }
 
-        // 4. Reliable global public STUN servers (always included for fast direct & symmetric hole-punching)
+        // 4. Fallback public TURN relay if no dedicated Cloudflare/Metered/Coturn TURN credentials are configured
+        boolean hasConfiguredTurn = iceServers.stream().anyMatch(entry -> {
+            Object urlsObj = entry.get("urls");
+            return urlsObj != null && urlsObj.toString().toLowerCase().contains("turn:");
+        });
+        if (!hasConfiguredTurn) {
+            Map<String, Object> publicTurn = new LinkedHashMap<>();
+            publicTurn.put("urls", List.of(
+                    "turn:openrelay.metered.ca:80",
+                    "turn:openrelay.metered.ca:443",
+                    "turn:openrelay.metered.ca:443?transport=tcp",
+                    "turns:openrelay.metered.ca:443?transport=tcp"
+            ));
+            publicTurn.put("username", "openrelayproject");
+            publicTurn.put("credential", "openrelayproject");
+            iceServers.add(publicTurn);
+        }
+
+        // 5. Reliable global public STUN servers (always included for fast direct & symmetric hole-punching)
         iceServers.add(Map.of("urls", "stun:stun.cloudflare.com:3478"));
         iceServers.add(Map.of("urls", "stun:stun.l.google.com:19302"));
         iceServers.add(Map.of("urls", "stun:stun1.l.google.com:19302"));

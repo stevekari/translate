@@ -142,7 +142,15 @@ export function useIncomingCallNotifications(userId, onMessage) {
                   }),
                 });
               }
-              setIncomingCall(enrichedOffer);
+              setIncomingCall((prev) => {
+                if (prev && prev.callId === enrichedOffer.callId) {
+                  return {
+                    ...enrichedOffer,
+                    pendingIceCandidates: prev.pendingIceCandidates || enrichedOffer.pendingIceCandidates,
+                  };
+                }
+                return enrichedOffer;
+              });
             }
           } catch (err) {
             console.warn('Signal parsing error', err);
@@ -373,7 +381,16 @@ export function useIncomingCallNotifications(userId, onMessage) {
                 avatarUrl: signal.callerAvatarUrl || null,
               };
 
-              setIncomingCall({ ...signal, friend });
+              setIncomingCall((prev) => {
+                if (prev && prev.callId === signal.callId) {
+                  return {
+                    ...signal,
+                    friend: prev.friend || friend,
+                    pendingIceCandidates: prev.pendingIceCandidates || signal.pendingIceCandidates,
+                  };
+                }
+                return { ...signal, friend };
+              });
             }
           } catch (err) {
             console.warn('User direct call signal error', err);

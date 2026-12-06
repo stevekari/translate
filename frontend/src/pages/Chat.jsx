@@ -1320,6 +1320,7 @@ export default function Chat({ currentUserId, currentUser }) {
           facingMode={call.facingMode}
           isFlippingCamera={call.isFlippingCamera}
           iceState={call.iceState}
+          hasTurn={call.hasTurn}
           toggleMuteAudio={call.toggleMuteAudio}
           toggleMuteVideo={call.toggleMuteVideo}
           switchCamera={call.switchCamera}

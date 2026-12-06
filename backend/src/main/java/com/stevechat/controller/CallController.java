@@ -98,25 +98,7 @@ public class CallController {
             iceServers.addAll(fetchMeteredTurnServers(meteredAppName.trim(), meteredApiKey.trim()));
         }
 
-        // 4. Fallback public TURN relay if no dedicated Cloudflare/Metered/Coturn TURN credentials are configured
-        boolean hasConfiguredTurn = iceServers.stream().anyMatch(entry -> {
-            Object urlsObj = entry.get("urls");
-            return urlsObj != null && urlsObj.toString().toLowerCase().contains("turn:");
-        });
-        if (!hasConfiguredTurn) {
-            Map<String, Object> publicTurn = new LinkedHashMap<>();
-            publicTurn.put("urls", List.of(
-                    "turn:openrelay.metered.ca:80",
-                    "turn:openrelay.metered.ca:443",
-                    "turn:openrelay.metered.ca:443?transport=tcp",
-                    "turns:openrelay.metered.ca:443?transport=tcp"
-            ));
-            publicTurn.put("username", "openrelayproject");
-            publicTurn.put("credential", "openrelayproject");
-            iceServers.add(publicTurn);
-        }
-
-        // 5. Reliable global public STUN servers (always included for fast direct & symmetric hole-punching)
+        // 4. Reliable global public STUN servers (always included for fast direct & hole-punching paths)
         iceServers.add(Map.of("urls", "stun:stun.cloudflare.com:3478"));
         iceServers.add(Map.of("urls", "stun:stun.l.google.com:19302"));
         iceServers.add(Map.of("urls", "stun:stun1.l.google.com:19302"));
@@ -124,13 +106,18 @@ public class CallController {
         iceServers.add(Map.of("urls", "stun:stun3.l.google.com:19302"));
         iceServers.add(Map.of("urls", "stun:stun4.l.google.com:19302"));
         iceServers.add(Map.of("urls", "stun:global.stun.twilio.com:3478"));
+        iceServers.add(Map.of("urls", "stun:stun.stunprotocol.org:3478"));
+
+        boolean hasTurn = iceServers.stream().anyMatch(entry -> {
+            Object urlsObj = entry.get("urls");
+            if (urlsObj == null) return false;
+            String s = urlsObj.toString().toLowerCase();
+            return s.contains("turn:") || s.contains("turns:");
+        });
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("iceServers", iceServers);
-        body.put("hasTurn", iceServers.stream().anyMatch(entry -> {
-            Object urlsObj = entry.get("urls");
-            return urlsObj != null && urlsObj.toString().toLowerCase().contains("turn:");
-        }));
+        body.put("hasTurn", hasTurn);
         return ResponseEntity.ok(body);
     }
 
@@ -158,6 +145,11 @@ public class CallController {
                         }
                     }
                     return result;
+                }
+                if (rawServers instanceof Map<?, ?> map) {
+                    Map<String, Object> converted = new LinkedHashMap<>();
+                    map.forEach((k, v) -> converted.put(String.valueOf(k), v));
+                    return List.of(converted);
                 }
             }
         } catch (Exception ignored) {

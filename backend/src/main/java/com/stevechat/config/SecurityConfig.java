@@ -74,6 +74,8 @@ public class SecurityConfig {
                                 "/settings",
                                 "/calls",
                                 "/calls/**",
+                                "/api/calls",
+                                "/api/calls/**",
                                 "/chat/**",
                                 "/error",
                                 "/static/**",

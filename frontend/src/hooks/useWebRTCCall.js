@@ -11,34 +11,27 @@ const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
   { urls: 'stun:global.stun.twilio.com:3478' },
+  { urls: 'stun:stun.stunprotocol.org:3478' },
 ];
-
-const PUBLIC_FALLBACK_TURN_SERVER = {
-  urls: [
-    'turn:openrelay.metered.ca:80',
-    'turn:openrelay.metered.ca:443',
-    'turn:openrelay.metered.ca:443?transport=tcp',
-    'turns:openrelay.metered.ca:443?transport=tcp',
-  ],
-  username: 'openrelayproject',
-  credential: 'openrelayproject',
-};
 
 function hasTurnEntry(servers) {
   return Array.isArray(servers) && servers.some((s) => {
     const urls = Array.isArray(s?.urls) ? s.urls.join(',') : String(s?.urls || '');
-    return urls.toLowerCase().includes('turn:');
+    const lower = urls.toLowerCase();
+    return lower.includes('turn:') || lower.includes('turns:');
   });
 }
 
 let cachedIceServersPromise = null;
 let cachedIceServersTimestamp = 0;
 
-async function fetchIceServersConfig() {
+async function fetchIceServersConfig(forceRefresh = false) {
   const now = Date.now();
   // Refresh dynamic ephemeral TURN credentials every 10 minutes
-  if (cachedIceServersPromise && now - cachedIceServersTimestamp < 600000) {
+  if (!forceRefresh && cachedIceServersPromise && now - cachedIceServersTimestamp < 600000) {
     return cachedIceServersPromise;
   }
 
@@ -64,20 +57,20 @@ async function fetchIceServersConfig() {
     // 2. Fetch backend dynamic ICE/TURN servers (Cloudflare / Metered / Coturn HMAC)
     try {
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('ICE config timeout')), 2500)
+        setTimeout(() => reject(new Error('ICE config timeout')), 3000)
       );
       const res = await Promise.race([api.get('/calls/ice-servers'), timeoutPromise]);
       const backendServers = res?.data?.iceServers;
       if (Array.isArray(backendServers) && backendServers.length > 0) {
-        return hasTurnEntry(backendServers)
-          ? backendServers
-          : [...backendServers, PUBLIC_FALLBACK_TURN_SERVER];
+        return backendServers;
       }
     } catch (err) {
-      if (DEBUG) console.warn('[WebRTCCall] Using fallback STUN/TURN servers:', err?.message || err);
+      if (DEBUG) console.warn('[WebRTCCall] ICE config fetch failed, using STUN fallback:', err?.message || err);
+      // Do not cache transient cold-start failures for 10 minutes
+      cachedIceServersPromise = null;
     }
 
-    return hasTurnEntry(servers) ? servers : [...servers, PUBLIC_FALLBACK_TURN_SERVER];
+    return servers;
   })();
 
   return cachedIceServersPromise;
@@ -114,6 +107,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const [remoteVideoEnabled, setRemoteVideoEnabled] = useState(true);
   const [facingMode, setFacingMode] = useState('user');
   const [iceState, setIceState] = useState('new');
+  const [hasTurn, setHasTurn] = useState(true);
   const [isFlippingCamera, setIsFlippingCamera] = useState(false);
 
   const callStateRef = useRef(callState);
@@ -139,7 +133,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   // Pre-warm dynamic ICE/TURN servers on mount so starting/answering calls is instantaneous
   useEffect(() => {
-    fetchIceServersConfig().catch(() => {});
+    fetchIceServersConfig()
+      .then((servers) => setHasTurn(hasTurnEntry(servers)))
+      .catch(() => {});
   }, []);
 
   const log = (...args) => {
@@ -400,11 +396,12 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       getMediaStream(type, currentFacingModeRef.current),
       fetchIceServersConfig(),
     ]);
-    log('Acquired local media stream & ICE servers:', iceServers.length);
+    setHasTurn(hasTurnEntry(iceServers));
+    log('Acquired local media stream & ICE servers:', iceServers.length, 'hasTurn:', hasTurnEntry(iceServers));
 
     const peer = new RTCPeerConnection({
       iceServers,
-      iceCandidatePoolSize: 4,
+      iceCandidatePoolSize: 2,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
     });
@@ -1111,8 +1108,21 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     isMutedVideo,
     remoteVideoEnabled,
     iceState,
+    hasTurn,
     isFlippingCamera,
-    retryConnection: () => triggerRealIceRestart(true),
+    retryConnection: () => {
+      fetchIceServersConfig(true)
+        .then((servers) => {
+          setHasTurn(hasTurnEntry(servers));
+          if (peerRef.current && typeof peerRef.current.setConfiguration === 'function') {
+            try {
+              peerRef.current.setConfiguration({ iceServers: servers });
+            } catch {}
+          }
+        })
+        .catch(() => {});
+      triggerRealIceRestart(true);
+    },
     startCall,
     acceptCall: () => acceptCall(),
     endCall: () => closePeer(true),

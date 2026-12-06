@@ -30,6 +30,7 @@ export default function CallPanel({
   facingMode = 'user',
   isFlippingCamera = false,
   iceState = 'new',
+  hasTurn = true,
   toggleMuteAudio,
   toggleMuteVideo,
   switchCamera,
@@ -471,17 +472,24 @@ export default function CallPanel({
           </span>
 
           {showSlowIceHint && !remoteVideoVisible && onRetryIce && (
-            <button
-              type="button"
-              className="wa-retry-video-pill"
-              onClick={(e) => {
-                e.stopPropagation();
-                onRetryIce();
-                setShowSlowIceHint(false);
-              }}
-            >
-              <i className="fa-solid fa-rotate" /> Retry Video Connection
-            </button>
+            <>
+              <button
+                type="button"
+                className="wa-retry-video-pill"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRetryIce();
+                  setShowSlowIceHint(false);
+                }}
+              >
+                <i className="fa-solid fa-rotate" /> Retry Video Connection
+              </button>
+              {!hasTurn && (
+                <span style={{ fontSize: '0.72rem', color: 'rgba(255, 224, 130, 0.92)', maxWidth: '280px', lineHeight: 1.3 }}>
+                  Cross-network TURN relay is not configured on the server yet
+                </span>
+              )}
+            </>
           )}
         </div>
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { signInWithGoogle } from '../firebase';
-import { loginWithGoogleApi } from '../api/authApi';
+import { loginWithGoogleApi, extractAuthErrorMessage } from '../api/authApi';
 import { useLanguage } from '../contexts/LanguageContext';
 
 export default function GoogleSignInButton({ onSuccess, onError, customPhotoUrl }) {
@@ -22,10 +22,7 @@ export default function GoogleSignInButton({ onSuccess, onError, customPhotoUrl 
       onSuccess?.(response);
     } catch (err) {
       console.error('Google Sign-In failed', err);
-      let msg = err.response?.data || err.message || t('loginFailed');
-      if (err.message === 'Network Error' || err.code === 'ERR_NETWORK') {
-        msg = 'Connection to server failed. If the server is starting up, please wait a moment and try again.';
-      }
+      const msg = extractAuthErrorMessage(err, t('loginFailed'));
       onError?.(msg);
     } finally {
       setLoading(false);

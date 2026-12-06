@@ -1,11 +1,57 @@
 import api from './axios';
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function isServerStartupNetworkError(err) {
+  const status = err?.response?.status;
+  return (
+    !err?.response ||
+    err?.message === 'Network Error' ||
+    err?.code === 'ERR_NETWORK' ||
+    err?.code === 'ECONNABORTED' ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  );
+}
+
+export function extractAuthErrorMessage(err, fallbackMsg) {
+  if (isServerStartupNetworkError(err)) {
+    return 'Connection to server failed. Please make sure the backend server is running and try again.';
+  }
+  const data = err?.response?.data;
+  if (typeof data === 'string' && data.trim()) return data;
+  if (data && typeof data === 'object') {
+    return data.message || data.error || fallbackMsg;
+  }
+  return err?.message || fallbackMsg;
+}
+
+async function postWithWakeupRetry(url, payload, maxAttempts = 3) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await api.post(url, payload, { timeout: 15000 });
+      return res.data;
+    } catch (err) {
+      lastError = err;
+      if (!isServerStartupNetworkError(err) || attempt === maxAttempts) {
+        throw err;
+      }
+      // Give starting / waking server a brief moment before retrying
+      await api.get('/auth/health', { timeout: 6000 }).catch(() => {});
+      await sleep(attempt * 1500);
+    }
+  }
+  throw lastError;
+}
+
 export function register(username, email, password, displayName, avatarUrl) {
-  return api.post('/auth/register', { username, email, password, displayName, avatarUrl }).then((res) => res.data);
+  return postWithWakeupRetry('/auth/register', { username, email, password, displayName, avatarUrl });
 }
 
 export function login(username, password) {
-  return api.post('/auth/login', { username, password }).then((res) => res.data);
+  return postWithWakeupRetry('/auth/login', { username, password });
 }
 
 export function requestPasswordReset(email) {
@@ -17,7 +63,7 @@ export function confirmPasswordReset(email, code, newPassword) {
 }
 
 export function loginWithGoogleApi(googleUserData) {
-  return api.post('/auth/google', googleUserData).then((res) => res.data);
+  return postWithWakeupRetry('/auth/google', googleUserData);
 }
 
 export function checkDeletedAccount(email, username) {

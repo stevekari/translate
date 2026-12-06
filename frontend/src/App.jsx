@@ -4,6 +4,7 @@ import { useAuth } from './hooks/useAuth';
 import { useDispatch } from 'react-redux';
 import { addMessage, setConversations } from './store/slices/chatSlice';
 import { getMyConversations } from './api/conversationApi';
+import { updateProfile } from './api/userApi';
 import api from './api/axios';
 import Navbar from './components/Navbar';
 import MobileBottomNav from './components/MobileBottomNav';
@@ -68,6 +69,18 @@ export default function App() {
     api.get('/auth/health').catch(() => {});
   }, []);
 
+  // Sync user's preferredLanguage immediately across the app whenever language changes
+  useEffect(() => {
+    const handleGlobalLangChange = (event) => {
+      const nextLang = event?.detail?.language;
+      if (!nextLang || !isAuthenticated) return;
+      updateStoredUser({ preferredLanguage: nextLang });
+      updateProfile({ preferredLanguage: nextLang }).catch(() => {});
+    };
+    window.addEventListener('giochat-language-changed', handleGlobalLangChange);
+    return () => window.removeEventListener('giochat-language-changed', handleGlobalLangChange);
+  }, [isAuthenticated, updateStoredUser]);
+
   // Sync mobile chat state with body to optimize mobile full-height experience
   useEffect(() => {
     if (isChatOpen) {
@@ -108,7 +121,7 @@ export default function App() {
         </main>
         {isAuthenticated && !isChatOpen && <MobileBottomNav user={user} onLogout={logout} />}
         {!isChatOpen && <Footer />}
-        <PWAInstallPrompt />
+        {!isChatOpen && <PWAInstallPrompt />}
       </div>
     </LanguageProvider>
   );

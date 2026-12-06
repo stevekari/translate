@@ -2,7 +2,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
 import { getFriendFamilyProfile } from '../utils/familyProfiles';
 import { parseMessageContent } from '../utils/messageContent';
-import { formatTimeAgo } from '../utils/timeAgo';
+import { formatLastSeenText, getUserActivitySummary, useRelativeTimeTick } from '../utils/timeAgo';
 import { useLanguage } from '../contexts/LanguageContext';
 import { markAsRead } from '../store/slices/chatSlice';
 
@@ -43,11 +43,14 @@ export default function FriendCard({
   currentUserId,
   onClick,
   onAvatarClick,
+  onProfileClick,
+  onMessageClick,
   onDelete,
   onContextMenu,
   active = false
 }) {
   const dispatch = useDispatch();
+  useRelativeTimeTick(30000);
   const friendId = friend?.userId || friend?._id || friend?.id;
   const userStatuses = useSelector((s) => s.presence?.userStatuses || {});
   const onlineIds = useSelector((s) => s.presence?.onlineIds || []);
@@ -79,7 +82,8 @@ export default function FriendCard({
   const time = visibleLastMessageAt ? new Date(visibleLastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 
   const lastSeenTimestamp = presenceObj.lastSeen || lastSeenMap[String(friendId)] || friend?.lastSeen;
-  const lastSeenRelative = !isOnline && lastSeenTimestamp ? formatTimeAgo(lastSeenTimestamp) : null;
+  const lastSeenRelative = !isOnline && lastSeenTimestamp ? formatLastSeenText(false, lastSeenTimestamp, statusStr) : null;
+  const offlineActivity = !isOnline ? getUserActivitySummary(false, lastSeenTimestamp, statusStr) : null;
 
   const effectiveStatus = storedConversation?.status || status;
   const effectiveInitiatorId = storedConversation?.initiatorId ?? initiatorId;
@@ -139,19 +143,49 @@ export default function FriendCard({
             )}
           </div>
           {time && <div className="friend-time">{time}</div>}
-          {onDelete && (
+          {(onMessageClick || onProfileClick || onDelete) && (
             <div className="friend-card-quick-actions">
-              <button
-                type="button"
-                className="friend-card-trash-btn"
-                title={`Delete friend @${friend?.username || ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(friend, e, conversationId);
-                }}
-              >
-                <i className="fa-solid fa-trash-can"></i>
-              </button>
+              {onMessageClick && (
+                <button
+                  type="button"
+                  className="friend-card-msg-btn"
+                  title={`Message @${friend?.username || ''}`}
+                  aria-label={`Message ${displayName}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMessageClick(friend, e, conversationId);
+                  }}
+                >
+                  <i className="fa-solid fa-comment-dots"></i>
+                </button>
+              )}
+              {onProfileClick && (
+                <button
+                  type="button"
+                  className="friend-card-profile-btn"
+                  title={`Check ${displayName}'s profile`}
+                  aria-label={`View ${displayName} profile`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onProfileClick(friend, e, conversationId);
+                  }}
+                >
+                  <i className="fa-regular fa-user"></i>
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  type="button"
+                  className="friend-card-trash-btn"
+                  title={`Delete friend @${friend?.username || ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete(friend, e, conversationId);
+                  }}
+                >
+                  <i className="fa-solid fa-trash-can"></i>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -166,7 +200,7 @@ export default function FriendCard({
               formatPreview(visibleLastMessage, t, effectiveStatus, effectiveInitiatorId, currentUserId)
             ) : (
               <span className={`friend-status-pill ${statusType}`}>
-                {statusLabel}
+                {isOnline ? statusLabel : (offlineActivity?.label || statusLabel)}
               </span>
             )}
           </div>
@@ -174,9 +208,9 @@ export default function FriendCard({
         </div>
 
         {!isOnline && !isTyping && lastSeenRelative && (
-          <div className="last-seen">
+          <div className="last-seen" title={offlineActivity?.statusText || lastSeenRelative}>
             <i className="fa-regular fa-clock" style={{ marginRight: '4px', fontSize: '0.75rem' }}></i>
-            {t('lastSeen')} {lastSeenRelative}
+            {lastSeenRelative}
           </div>
         )}
       </div>

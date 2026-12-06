@@ -2542,3 +2542,109 @@
     box-sizing: border-box;
     font-size: 0.84rem;
 }
+
+/* AI Tech Spotlight Settings Tab */
+.spotlight-header-badge-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: rgba(234, 179, 8, 0.16);
+    border: 1px solid rgba(234, 179, 8, 0.35);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    flex-shrink: 0;
+}
+
+.settings-spotlight-badge {
+    background: #eab308;
+    color: #1a1712;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 9999px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.settings-spotlight-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.settings-spotlight-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--surface-hi, rgba(255, 255, 255, 0.04));
+    border: 1px solid var(--border);
+    cursor: pointer;
+    text-align: left;
+    transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+    box-sizing: border-box;
+}
+
+.settings-spotlight-item:hover {
+    background: rgba(24, 119, 242, 0.08);
+    border-color: rgba(24, 119, 242, 0.35);
+    transform: translateY(-1px);
+}
+
+.settings-spotlight-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    flex-shrink: 0;
+}
+
+.settings-spotlight-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.settings-spotlight-text strong {
+    display: block;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 3px;
+}
+
+.settings-spotlight-text p {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
+.settings-spotlight-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #3b82f6;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+    .settings-spotlight-item {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .settings-spotlight-cta {
+        width: 100%;
+        justify-content: flex-end;
+    }
+}

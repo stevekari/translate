@@ -6,6 +6,7 @@ export const INITIAL_REELS = [];
 
 const STORAGE_KEY = 'gio_active_reels_v2';
 const WATCHED_STORAGE_KEY = 'gio_watched_reels_v1';
+const FAVORITES_STORAGE_KEY = 'gio_favorite_reels_v1';
 
 /**
  * Filter out any fake news or mock sample reels.
@@ -30,6 +31,11 @@ export function isFakeReel(reel) {
     displayName.includes('reuters') ||
     displayName.includes('world travel')
   );
+}
+
+export function isReelPost(post) {
+  if (!post) return false;
+  return post.mediaType === 'reel_image' || post.mediaType === 'reel_video';
 }
 
 /**
@@ -106,6 +112,89 @@ export function isReelWatched(reelId) {
 }
 
 /**
+ * Retrieve saved favorite reels from localStorage.
+ */
+export function getFavoriteReels() {
+  try {
+    const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((r) => r && r.id && !isFakeReel(r));
+  } catch {
+    return [];
+  }
+}
+
+export function isReelFavorited(reelId) {
+  if (!reelId) return false;
+  return getFavoriteReels().some((r) => String(r.id) === String(reelId));
+}
+
+/**
+ * Add or remove a reel from Favorites so the user can collect & view other favorites.
+ */
+export function toggleFavoriteReel(reel) {
+  if (!reel || !reel.id) return { isFavorited: false, favorites: getFavoriteReels() };
+  try {
+    const current = getFavoriteReels();
+    const exists = current.some((r) => String(r.id) === String(reel.id));
+    const updated = exists
+      ? current.filter((r) => String(r.id) !== String(reel.id))
+      : [{ ...reel, isFavorited: true, favoritedAt: new Date().toISOString() }, ...current];
+    localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(updated));
+    return { isFavorited: !exists, favorites: updated };
+  } catch {
+    return { isFavorited: false, favorites: [] };
+  }
+}
+
+function resolvePostLikers(post, friendsList = [], currentUser = null) {
+  const myId = currentUser?.userId || currentUser?.id;
+  if (Array.isArray(post?.likedUsers) && post.likedUsers.length > 0) {
+    return post.likedUsers.map((u) => ({
+      id: u.id,
+      username: u.username || 'user',
+      displayName: u.displayName || u.username || 'Friend',
+      avatarUrl: u.avatarUrl || null,
+      isMe: myId != null && String(u.id) === String(myId),
+    }));
+  }
+
+  const likerIds = Array.isArray(post?.likedUserIds) ? post.likedUserIds : [];
+  if (likerIds.length === 0) return [];
+
+  const lookup = new Map();
+  if (myId != null) {
+    lookup.set(String(myId), {
+      id: myId,
+      username: currentUser.username || 'you',
+      displayName: currentUser.displayName || currentUser.username || 'You',
+      avatarUrl: currentUser.avatarUrl || null,
+      isMe: true,
+    });
+  }
+  if (Array.isArray(friendsList)) {
+    friendsList.forEach((f) => {
+      const fId = f?.id || f?.userId;
+      if (fId != null) {
+        lookup.set(String(fId), {
+          id: fId,
+          username: f.username || 'friend',
+          displayName: f.displayName || f.username || 'Friend',
+          avatarUrl: f.avatarUrl || null,
+          isMe: false,
+        });
+      }
+    });
+  }
+
+  return likerIds
+    .map((id) => lookup.get(String(id)))
+    .filter(Boolean);
+}
+
+/**
  * Fetch and construct real active reels from:
  * 1. User-created active 5h reels in localStorage (strictly non-fake, only me & followed friends)
  * 2. Recent media posts (photos/videos) created within 5h by followed friends or user
@@ -138,23 +227,31 @@ export function fetchRealReels(friendsList = [], posts = [], currentUser = null)
     });
   }
 
-  // 1. Filter user-created reels: exclude any fake posts & only show me or followed friends
-  const filteredUserReels = userReels.filter((r) => {
-    if (isFakeReel(r) || !isReelActive(r)) return false;
-    const rUserId = String(r.userId || '');
-    const rUsername = (r.username || '').trim().toLowerCase();
-    return (
-      allowedUserIds.has(rUserId) ||
-      allowedUserIds.has(r.userId) ||
-      allowedUsernames.has(rUsername)
-    );
-  });
+  const favoriteSet = new Set(getFavoriteReels().map((r) => String(r.id)));
 
-  // 2. Synthesize 5-hour reels from followed friends' recent media posts (image/video)
+  // 1. Filter user-created reels: exclude any fake posts & only show me or followed friends
+  const filteredUserReels = userReels
+    .filter((r) => {
+      if (isFakeReel(r) || !isReelActive(r)) return false;
+      const rUserId = String(r.userId || '');
+      const rUsername = (r.username || '').trim().toLowerCase();
+      return (
+        allowedUserIds.has(rUserId) ||
+        allowedUserIds.has(r.userId) ||
+        allowedUsernames.has(rUsername)
+      );
+    })
+    .map((r) => ({
+      ...r,
+      likedBy: Array.isArray(r.likedBy) ? r.likedBy : [],
+      isFavorited: favoriteSet.has(String(r.id)),
+    }));
+
+  // 2. Synthesize 5-hour reels ONLY from dedicated Reel items (never from regular feed/wall posts)
   const friendPostReels = [];
   if (Array.isArray(posts) && posts.length > 0) {
     posts.forEach((p) => {
-      if (!p || !p.mediaUrl) return;
+      if (!p || !p.mediaUrl || !isReelPost(p)) return;
       if (!p.createdAt) return;
       const createdTime = new Date(p.createdAt).getTime();
       if (isNaN(createdTime)) return;
@@ -171,9 +268,11 @@ export function fetchRealReels(friendsList = [], posts = [], currentUser = null)
 
       if (!isAllowed) return;
 
-      const isVideo = p.mediaType === 'video';
+      const isVideo = p.mediaType === 'reel_video' || p.mediaType === 'video';
+      const reelId = `post-reel-${p.id}`;
+      const likedBy = resolvePostLikers(p, friendsList, currentUser);
       friendPostReels.push({
-        id: `post-reel-${p.id}`,
+        id: reelId,
         postId: p.id,
         userId: p.userId,
         username: p.username || 'friend',
@@ -185,6 +284,8 @@ export function fetchRealReels(friendsList = [], posts = [], currentUser = null)
         caption: p.content || '',
         likes: p.likeCount || 0,
         likedByMe: !!p.likedByMe,
+        likedBy,
+        isFavorited: favoriteSet.has(reelId),
         items: [
           {
             id: `post-reel-item-${p.id}`,
@@ -258,16 +359,34 @@ export function saveNewReel(newReel) {
 /**
  * Toggle like on a reel.
  */
-export function toggleLikeReel(reelId) {
+export function toggleLikeReel(reelId, currentUser = null) {
   try {
+    const myId = currentUser?.userId || currentUser?.id;
+    const myEntry = myId != null
+      ? {
+          id: myId,
+          username: currentUser.username || 'you',
+          displayName: currentUser.displayName || currentUser.username || 'You',
+          avatarUrl: currentUser.avatarUrl || null,
+          isMe: true,
+        }
+      : null;
+
     const current = getActiveReels();
     const updated = current.map((r) => {
       if (r.id === reelId) {
         const liked = !r.likedByMe;
+        let nextLikedBy = Array.isArray(r.likedBy) ? [...r.likedBy] : [];
+        if (myEntry) {
+          nextLikedBy = liked
+            ? [myEntry, ...nextLikedBy.filter((u) => String(u.id) !== String(myId))]
+            : nextLikedBy.filter((u) => String(u.id) !== String(myId));
+        }
         return {
           ...r,
           likedByMe: liked,
-          likes: liked ? r.likes + 1 : Math.max(0, r.likes - 1),
+          likes: liked ? (r.likes || 0) + 1 : Math.max(0, (r.likes || 0) - 1),
+          likedBy: nextLikedBy,
         };
       }
       return r;

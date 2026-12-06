@@ -870,6 +870,20 @@ const ChatInput = forwardRef(function ChatInput({
                 disabled={isBusy}
               />
 
+              {/* Quick One-Tap Translator (EN <-> ES) inside pill */}
+              {onOpenVoiceTranslate && (
+                <button
+                  type="button"
+                  className="wa-pill-btn fb-pill-translate-btn"
+                  onClick={onOpenVoiceTranslate}
+                  aria-label="Open EN-ES Live Translator"
+                  title="Open EN ↔ ES Translator"
+                  disabled={isBusy}
+                >
+                  <i className="fa-solid fa-language"></i>
+                </button>
+              )}
+
               {/* Emoji Trigger on the right inside pill */}
               <div className="emoji-picker-wrap">
                 <button

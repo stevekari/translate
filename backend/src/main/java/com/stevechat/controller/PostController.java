@@ -18,10 +18,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -56,7 +59,29 @@ public class PostController {
                 .orElseThrow(() -> new RuntimeException("Authenticated user not found"));
     }
 
+    private Map<Long, User> buildLikerMap(List<Post> posts) {
+        if (posts == null || posts.isEmpty()) return Collections.emptyMap();
+        Set<Long> allLikerIds = new HashSet<>();
+        for (Post p : posts) {
+            if (p != null && p.getLikedUserIds() != null) {
+                allLikerIds.addAll(p.getLikedUserIds());
+            }
+        }
+        if (allLikerIds.isEmpty()) return Collections.emptyMap();
+        Map<Long, User> map = new HashMap<>();
+        for (User u : userRepository.findAllById(allLikerIds)) {
+            if (u != null && u.getId() != null) {
+                map.put(u.getId(), u);
+            }
+        }
+        return map;
+    }
+
     private PostDto toPostDto(Post post, Long currentUserId) {
+        return toPostDto(post, currentUserId, buildLikerMap(Collections.singletonList(post)));
+    }
+
+    private PostDto toPostDto(Post post, Long currentUserId, Map<Long, User> usersById) {
         PostDto dto = new PostDto();
         dto.setId(post.getId());
         if (post.getUser() != null) {
@@ -72,6 +97,21 @@ public class PostController {
         dto.setLikeCount(post.getLikeCount());
         dto.setLikedUserIds(post.getLikedUserIds());
         dto.setLikedByMe(post.getLikedUserIds() != null && currentUserId != null && post.getLikedUserIds().contains(currentUserId));
+        if (post.getLikedUserIds() != null && !post.getLikedUserIds().isEmpty()) {
+            List<PostDto.LikerSummary> likedUsers = post.getLikedUserIds().stream()
+                    .map(usersById::get)
+                    .filter(Objects::nonNull)
+                    .map(u -> new PostDto.LikerSummary(
+                            u.getId(),
+                            u.getUsername(),
+                            u.getDisplayName() != null ? u.getDisplayName() : u.getUsername(),
+                            u.getAvatarUrl()
+                    ))
+                    .collect(Collectors.toList());
+            dto.setLikedUsers(likedUsers);
+        } else {
+            dto.setLikedUsers(new ArrayList<>());
+        }
         dto.setCommentsCount(post.getCommentsCount());
         dto.setCreatedAt(post.getCreatedAt());
         return dto;
@@ -125,10 +165,37 @@ public class PostController {
             }
         }
 
-        List<Post> posts = postRepository.findAllByOrderByCreatedAtDesc();
-        List<PostDto> dtos = posts.stream()
+        List<Post> visiblePosts = postRepository.findAllByOrderByCreatedAtDesc().stream()
                 .filter(p -> p.getUser() != null && mutualFriendIds.contains(p.getUser().getId()))
-                .map(p -> toPostDto(p, me.getId()))
+                .collect(Collectors.toList());
+        Map<Long, User> likerMap = buildLikerMap(visiblePosts);
+        List<PostDto> dtos = visiblePosts.stream()
+                .map(p -> toPostDto(p, me.getId(), likerMap))
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(dtos);
+    }
+
+    @GetMapping("/user/{id}")
+    public ResponseEntity<?> getUserPosts(@PathVariable Long id, Authentication auth) {
+        User me = currentUser(auth);
+        User target = userRepository.findById(id).orElse(null);
+        if (target == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        boolean isSelf = me.getId().equals(target.getId());
+        if (!isSelf && (
+                blockedUserRepository.existsByBlockerIdAndBlockedId(me.getId(), target.getId()) ||
+                blockedUserRepository.existsByBlockerIdAndBlockedId(target.getId(), me.getId()))) {
+            return ResponseEntity.status(403).body(Map.of("error", "You cannot view this wall"));
+        }
+
+        List<Post> targetPosts = postRepository.findAllByOrderByCreatedAtDesc().stream()
+                .filter(post -> post.getUser() != null && post.getUser().getId().equals(target.getId()))
+                .collect(Collectors.toList());
+        Map<Long, User> likerMap = buildLikerMap(targetPosts);
+        List<PostDto> dtos = targetPosts.stream()
+                .map(post -> toPostDto(post, me.getId(), likerMap))
                 .collect(Collectors.toList());
         return ResponseEntity.ok(dtos);
     }

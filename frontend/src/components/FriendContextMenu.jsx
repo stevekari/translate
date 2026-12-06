@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
-import { getUserActivitySummary } from '../utils/timeAgo';
+import { getUserActivitySummary, useRelativeTimeTick } from '../utils/timeAgo';
 import { useSelector } from 'react-redux';
 
 export default function FriendContextMenu({
@@ -16,6 +16,7 @@ export default function FriendContextMenu({
   isBlocked = false
 }) {
   const menuRef = useRef(null);
+  useRelativeTimeTick(30000);
   const onlineIds = useSelector((s) => s.presence?.onlineIds || []);
   const userStatuses = useSelector((s) => s.presence?.userStatuses || {});
 

@@ -54,6 +54,9 @@ public class WebSocketEventListener {
             userRepository.findByUsername(principal.getName()).ifPresent(user -> {
                 Long userId = user.getId();
                 activeUserSessionCounts.merge(userId, 1, Integer::sum);
+                LocalDateTime utcNow = LocalDateTime.now(ZoneOffset.UTC);
+                user.setLastSeen(utcNow);
+                userRepository.save(user);
                 String currentStatus = userStatusMap.getOrDefault(userId, user.getCustomStatus() != null ? user.getCustomStatus() : "online");
                 userStatusMap.put(userId, currentStatus);
 
@@ -61,7 +64,7 @@ public class WebSocketEventListener {
                 presenceEvent.put("userId", userId);
                 presenceEvent.put("username", user.getUsername());
                 presenceEvent.put("status", currentStatus);
-                presenceEvent.put("lastSeen", null);
+                presenceEvent.put("lastSeen", utcNow.toInstant(ZoneOffset.UTC).toEpochMilli());
                 presenceEvent.put("online", true);
 
                 messagingTemplate.convertAndSend("/topic/presence", presenceEvent);
@@ -81,7 +84,7 @@ public class WebSocketEventListener {
 
                 if (remaining == 0) {
                     userStatusMap.put(userId, "offline");
-                    LocalDateTime now = LocalDateTime.now();
+                    LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
                     user.setLastSeen(now);
                     userRepository.save(user);
 

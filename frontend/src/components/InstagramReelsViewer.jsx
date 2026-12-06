@@ -1,17 +1,24 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { formatReelTimeRemaining, markReelAsWatched } from '../utils/reelsData';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
+import { resolveBackendUrl } from '../utils/apiBaseUrl';
 import { sendMessageRest, startConversation } from '../api/conversationApi';
 import '../styles/reels.css';
 
 export default function InstagramReelsViewer({
   isOpen,
   reels = [],
+  favoriteReels = [],
   initialReelIndex = 0,
+  initialCollection = 'all',
+  currentUser = null,
   onClose,
   onToggleLike,
+  onToggleFavorite,
+  onShareToWall,
   onReelWatched,
 }) {
+  const [collectionMode, setCollectionMode] = useState(initialCollection); // 'all' | 'favorites'
   const [currentReelIndex, setCurrentReelIndex] = useState(initialReelIndex);
   const [currentItemIndex, setCurrentItemIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -20,23 +27,30 @@ export default function InstagramReelsViewer({
   const [replyText, setReplyText] = useState('');
   const [replySent, setReplySent] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
+  const [showFavoritesSheet, setShowFavoritesSheet] = useState(false);
+  const [favToast, setFavToast] = useState('');
+  const [shareToast, setShareToast] = useState('');
 
   const videoRef = useRef(null);
   const timerRef = useRef(null);
   const holdTimeoutRef = useRef(null);
 
+  const displayedReels = collectionMode === 'favorites' ? favoriteReels : reels;
+
   // Sync index when modal opens
   useEffect(() => {
     if (isOpen) {
+      setCollectionMode(initialCollection);
       setCurrentReelIndex(initialReelIndex);
       setCurrentItemIndex(0);
       setProgress(0);
       setIsPaused(false);
       setReplySent(false);
+      setShowFavoritesSheet(false);
     }
-  }, [isOpen, initialReelIndex]);
+  }, [isOpen, initialReelIndex, initialCollection]);
 
-  const currentReel = reels[currentReelIndex];
+  const currentReel = displayedReels[currentReelIndex] || displayedReels[0];
 
   // Mark current reel as watched as soon as viewed
   useEffect(() => {
@@ -61,7 +75,7 @@ export default function InstagramReelsViewer({
     if (currentItemIndex < items.length - 1) {
       setCurrentItemIndex((prev) => prev + 1);
       setProgress(0);
-    } else if (currentReelIndex < reels.length - 1) {
+    } else if (currentReelIndex < displayedReels.length - 1) {
       setCurrentReelIndex((prev) => prev + 1);
       setCurrentItemIndex(0);
       setProgress(0);
@@ -69,7 +83,7 @@ export default function InstagramReelsViewer({
       // Reached the end of all reels
       onClose();
     }
-  }, [currentItemIndex, items.length, currentReelIndex, reels.length, onClose]);
+  }, [currentItemIndex, items.length, currentReelIndex, displayedReels.length, onClose]);
 
   // Previous slide or previous reel
   const handlePrev = useCallback(() => {
@@ -78,11 +92,11 @@ export default function InstagramReelsViewer({
       setProgress(0);
     } else if (currentReelIndex > 0) {
       setCurrentReelIndex((prev) => prev - 1);
-      const prevReelItems = reels[currentReelIndex - 1]?.items || [];
+      const prevReelItems = displayedReels[currentReelIndex - 1]?.items || [];
       setCurrentItemIndex(Math.max(0, prevReelItems.length - 1));
       setProgress(0);
     }
-  }, [currentItemIndex, currentReelIndex, reels]);
+  }, [currentItemIndex, currentReelIndex, displayedReels]);
 
   // Timer progression for images & fallback
   useEffect(() => {
@@ -190,10 +204,42 @@ export default function InstagramReelsViewer({
     }
   };
 
+  useEffect(() => {
+    if (!favToast) return undefined;
+    const t = setTimeout(() => setFavToast(''), 3200);
+    return () => clearTimeout(t);
+  }, [favToast]);
+
+  useEffect(() => {
+    if (!shareToast) return undefined;
+    const t = setTimeout(() => setShareToast(''), 2800);
+    return () => clearTimeout(t);
+  }, [shareToast]);
+
   if (!isOpen || !currentReel) return null;
 
   const timeRemaining = formatReelTimeRemaining(currentReel.createdAt);
   const avatar = resolveAvatarUrl(currentReel.userAvatar, currentReel.displayName || currentReel.username);
+  const rawItemUrl = currentItem.url ? resolveBackendUrl(currentItem.url) : '';
+  const isFavorited =
+    Boolean(currentReel.isFavorited) ||
+    favoriteReels.some((r) => String(r.id) === String(currentReel.id));
+
+  const likersList = Array.isArray(currentReel.likedBy) ? currentReel.likedBy : [];
+  const totalLikes = Math.max(currentReel.likes || 0, likersList.length);
+
+  const handleFavoriteClick = () => {
+    const added = !isFavorited;
+    onToggleFavorite?.(currentReel);
+    setFavToast(added ? 'Added to Favorites — Tap to see other favorites!' : 'Removed from Favorites');
+  };
+
+  const handleShareClick = async () => {
+    if (onShareToWall) {
+      await onShareToWall(currentReel);
+      setShareToast('Shared to your wall!');
+    }
+  };
 
   return (
     <div
@@ -258,6 +304,18 @@ export default function InstagramReelsViewer({
           </div>
 
           <div className="reels-controls-group">
+            {favoriteReels.length > 0 && (
+              <button
+                type="button"
+                className={`reels-favorites-switch-btn ${collectionMode === 'favorites' || showFavoritesSheet ? 'active' : ''}`}
+                onClick={() => setShowFavoritesSheet((prev) => !prev)}
+                title="View Favorite Reels"
+              >
+                <i className="fa-solid fa-star" />
+                <span>Favorites ({favoriteReels.length})</span>
+              </button>
+            )}
+
             {isVideo && (
               <button
                 type="button"
@@ -292,11 +350,28 @@ export default function InstagramReelsViewer({
         {/* =========================================================================
             3. MEDIA VIEWPORT & TAP ZONES
             ========================================================================= */}
-        <div className="reels-media-viewport">
+        <div
+          className="reels-media-viewport"
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            setHeartBurst(true);
+            setTimeout(() => setHeartBurst(false), 900);
+            if (onToggleLike && !currentReel.likedByMe) {
+              onToggleLike(currentReel.id);
+            }
+          }}
+        >
+          {!isVideo && rawItemUrl && (
+            <div
+              className="reels-fb-ambient-bg"
+              style={{ backgroundImage: `url(${rawItemUrl})` }}
+              aria-hidden="true"
+            />
+          )}
           {isVideo ? (
             <video
               ref={videoRef}
-              src={currentItem.url}
+              src={rawItemUrl}
               className="reels-media-video"
               autoPlay
               playsInline
@@ -305,7 +380,7 @@ export default function InstagramReelsViewer({
             />
           ) : (
             <img
-              src={currentItem.url}
+              src={rawItemUrl}
               alt={currentItem.caption || 'Reel media'}
               className="reels-media-image"
             />
@@ -342,10 +417,70 @@ export default function InstagramReelsViewer({
               <i className="fa-solid fa-heart" />
             </div>
           )}
+
+          {/* Instagram Reels Right-Side Numeric Vertical Action Bar */}
+          <div className="ig-reels-side-actions" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className={`ig-reel-rail-btn ${currentReel.likedByMe ? 'is-liked' : ''}`}
+              onClick={() => onToggleLike && onToggleLike(currentReel.id)}
+              title="Like"
+              aria-label={`Likes: ${totalLikes}`}
+            >
+              <span className="ig-reel-rail-icon">
+                <i className={`fa-${currentReel.likedByMe ? 'solid' : 'regular'} fa-heart`} />
+              </span>
+              <span className="ig-reel-rail-count">{totalLikes}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`ig-reel-rail-btn ${isFavorited ? 'is-favorited' : ''}`}
+              onClick={handleFavoriteClick}
+              title={isFavorited ? 'Saved in Favorites' : 'Save to Favorites'}
+              aria-label={`Favorites: ${favoriteReels.length}`}
+            >
+              <span className="ig-reel-rail-icon">
+                <i className={`fa-${isFavorited ? 'solid' : 'regular'} fa-bookmark`} />
+              </span>
+              <span className="ig-reel-rail-count">{favoriteReels.length}</span>
+            </button>
+
+            {onShareToWall && (
+              <button
+                type="button"
+                className="ig-reel-rail-btn"
+                onClick={handleShareClick}
+                title="Share to Wall"
+                aria-label="Share to Wall"
+              >
+                <span className="ig-reel-rail-icon">
+                  <i className="fa-solid fa-share" />
+                </span>
+                <span className="ig-reel-rail-count">Share</span>
+              </button>
+            )}
+          </div>
         </div>
 
+        {/* Favorite / Share Feedback Pill */}
+        {(favToast || shareToast) && (
+          <button
+            type="button"
+            className="reels-fav-banner"
+            onClick={() => {
+              if (favToast && favoriteReels.length > 0) {
+                setShowFavoritesSheet(true);
+              }
+            }}
+          >
+            <i className={`fa-solid ${favToast ? 'fa-bookmark' : 'fa-share'}`} />
+            <span>{favToast || shareToast}</span>
+          </button>
+        )}
+
         {/* =========================================================================
-            4. BOTTOM BAR: CAPTION, LIKE & DIRECT REPLY
+            4. BOTTOM BAR: CAPTION & DIRECT REPLY (Clean Instagram Reels Layout)
             ========================================================================= */}
         <div className="reels-bottom-bar">
           {/* Caption */}
@@ -370,7 +505,7 @@ export default function InstagramReelsViewer({
             ))}
           </div>
 
-          {/* Reply Row & Heart Reaction */}
+          {/* Clean Direct Reply Input Row */}
           <div className="reels-reply-row">
             <form onSubmit={handleSendReply} className="reels-reply-input-wrap">
               <input
@@ -389,19 +524,78 @@ export default function InstagramReelsViewer({
                 <i className="fa-solid fa-paper-plane" />
               </button>
             </form>
-
-            {/* Like Heart Button */}
-            <button
-              type="button"
-              className={`reels-heart-btn ${currentReel.likedByMe ? 'is-liked' : ''}`}
-              onClick={() => onToggleLike && onToggleLike(currentReel.id)}
-              title="Like this reel"
-            >
-              <i className={`fa-${currentReel.likedByMe ? 'solid' : 'regular'} fa-heart`} />
-              <span className="reels-heart-count">{currentReel.likes || 0}</span>
-            </button>
           </div>
         </div>
+
+        {/* Saved Favorites Drawer ("Add to see other") */}
+        {showFavoritesSheet && (
+          <div className="reels-sheet-overlay" onClick={() => setShowFavoritesSheet(false)}>
+            <div className="reels-sheet-card" onClick={(e) => e.stopPropagation()}>
+              <div className="reels-sheet-header">
+                <h4>
+                  <i className="fa-solid fa-bookmark" style={{ color: '#f59e0b' }} /> Favorite Reels ({favoriteReels.length})
+                </h4>
+                <button type="button" onClick={() => setShowFavoritesSheet(false)} aria-label="Close">
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+              <div className="reels-sheet-body">
+                {collectionMode === 'favorites' && reels.length > 0 && (
+                  <button
+                    type="button"
+                    className="reels-switch-back-btn"
+                    onClick={() => {
+                      setCollectionMode('all');
+                      setCurrentReelIndex(0);
+                      setCurrentItemIndex(0);
+                      setShowFavoritesSheet(false);
+                    }}
+                  >
+                    <i className="fa-solid fa-film" /> Back to All Active Reels ({reels.length})
+                  </button>
+                )}
+
+                {favoriteReels.length === 0 ? (
+                  <p className="reels-sheet-empty">
+                    No favorite reels yet. Tap the bookmark button on any reel to save it and see others here!
+                  </p>
+                ) : (
+                  <div className="reels-favorites-grid">
+                    {favoriteReels.map((fav, idx) => {
+                      const thumbUrl = fav.items?.[0]?.url
+                        ? resolveBackendUrl(fav.items[0].url)
+                        : resolveAvatarUrl(fav.userAvatar, fav.displayName || fav.username);
+                      const isCurrent = String(fav.id) === String(currentReel.id);
+                      const favLikes = Math.max(
+                        fav.likes || 0,
+                        Array.isArray(fav.likedBy) ? fav.likedBy.length : 0
+                      );
+                      return (
+                        <button
+                          type="button"
+                          key={fav.id}
+                          className={`reels-fav-tile ${isCurrent ? 'active' : ''}`}
+                          onClick={() => {
+                            setCollectionMode('favorites');
+                            setCurrentReelIndex(idx);
+                            setCurrentItemIndex(0);
+                            setProgress(0);
+                            setShowFavoritesSheet(false);
+                          }}
+                        >
+                          <img src={thumbUrl} alt={fav.caption || 'Favorite reel'} />
+                          <div className="reels-fav-tile-info">
+                            <span>❤️ {favLikes}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

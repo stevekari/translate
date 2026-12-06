@@ -61,6 +61,42 @@ public class ConversationController {
                 .orElseThrow(() -> new RuntimeException("Authenticated user not found"));
     }
 
+    private Conversation findBestConversationBetween(Long userId1, Long userId2) {
+        if (userId1 == null || userId2 == null) {
+            return null;
+        }
+        List<Conversation> matches = conversationRepository.findAllBetweenUsers(userId1, userId2);
+        if (matches == null || matches.isEmpty()) {
+            return null;
+        }
+        Conversation bestAccepted = null;
+        Conversation bestPending = null;
+        Conversation bestOther = null;
+        for (Conversation c : matches) {
+            String st = c.getStatus() != null ? c.getStatus() : "ACCEPTED";
+            if ("ACCEPTED".equalsIgnoreCase(st)) {
+                if (bestAccepted == null) {
+                    bestAccepted = c;
+                } else {
+                    boolean cHasMsg = messageRepository.findTopByConversationIdOrderByTimestampDesc(c.getId()).isPresent();
+                    boolean bestHasMsg = messageRepository.findTopByConversationIdOrderByTimestampDesc(bestAccepted.getId()).isPresent();
+                    if (cHasMsg && !bestHasMsg) {
+                        bestAccepted = c;
+                    }
+                }
+            } else if ("PENDING".equalsIgnoreCase(st)) {
+                if (bestPending == null) {
+                    bestPending = c;
+                }
+            } else if (bestOther == null) {
+                bestOther = c;
+            }
+        }
+        if (bestAccepted != null) return bestAccepted;
+        if (bestPending != null) return bestPending;
+        return bestOther;
+    }
+
     // Start (or fetch existing) conversation with a friend
     @PostMapping("/start")
     public ResponseEntity<?> start(@RequestBody Map<String, Long> body, Authentication auth) {
@@ -91,38 +127,44 @@ public class ConversationController {
         Long b = Math.max(me.getId(), friendId);
 
         if (conversation == null) {
-            conversation = conversationRepository.save(new Conversation(a, b, me.getId(), "PENDING"));
+            conversation = findBestConversationBetween(me.getId(), friendId);
+        }
 
-            Map<String, Object> event = new HashMap<>();
-            event.put("type", "CONVERSATION_PENDING");
-            event.put("action", "FRIEND_REQUEST");
-            event.put("conversationId", conversation.getId());
-            event.put("status", "PENDING");
-            event.put("initiatorId", me.getId());
-            event.put("fromUser", new UserDto(me));
-            messagingTemplate.convertAndSend("/topic/conversation." + conversation.getId(), event);
-            messagingTemplate.convertAndSend("/topic/user." + friendId + ".conversations", event);
-            messagingTemplate.convertAndSend("/topic/user." + me.getId() + ".conversations", event);
+        if (conversation != null && "ACCEPTED".equalsIgnoreCase(conversation.getStatus())) {
+            return ResponseEntity.ok(Map.of(
+                    "conversationId", conversation.getId(),
+                    "status", "ACCEPTED",
+                    "initiatorId", conversation.getInitiatorId() != null ? conversation.getInitiatorId() : 0L
+            ));
+        }
 
-            sendFriendRequestNotification(friendId, me, conversation.getId());
-        } else if (!"ACCEPTED".equalsIgnoreCase(conversation.getStatus())) {
+        if (conversation != null && "PENDING".equalsIgnoreCase(conversation.getStatus())) {
+            return ResponseEntity.ok(Map.of(
+                    "conversationId", conversation.getId(),
+                    "status", "PENDING",
+                    "initiatorId", conversation.getInitiatorId() != null ? conversation.getInitiatorId() : me.getId()
+            ));
+        }
+
+        if (conversation == null) {
+            conversation = new Conversation(a, b, me.getId(), "PENDING");
+        } else {
             conversation.setStatus("PENDING");
             conversation.setInitiatorId(me.getId());
-            conversation = conversationRepository.save(conversation);
-
-            Map<String, Object> event = new HashMap<>();
-            event.put("type", "CONVERSATION_PENDING");
-            event.put("action", "FRIEND_REQUEST");
-            event.put("conversationId", conversation.getId());
-            event.put("status", "PENDING");
-            event.put("initiatorId", me.getId());
-            event.put("fromUser", new UserDto(me));
-            messagingTemplate.convertAndSend("/topic/conversation." + conversation.getId(), event);
-            messagingTemplate.convertAndSend("/topic/user." + friendId + ".conversations", event);
-            messagingTemplate.convertAndSend("/topic/user." + me.getId() + ".conversations", event);
-
-            sendFriendRequestNotification(friendId, me, conversation.getId());
         }
+        conversation = conversationRepository.save(conversation);
+
+        Map<String, Object> event = new HashMap<>();
+        event.put("type", "CONVERSATION_PENDING");
+        event.put("action", "FRIEND_REQUEST");
+        event.put("conversationId", conversation.getId());
+        event.put("status", "PENDING");
+        event.put("initiatorId", me.getId());
+        event.put("fromUser", new UserDto(me));
+        messagingTemplate.convertAndSend("/topic/conversation." + conversation.getId(), event);
+        messagingTemplate.convertAndSend("/topic/user." + friendId + ".conversations", event);
+        messagingTemplate.convertAndSend("/topic/user." + me.getId() + ".conversations", event);
+        sendFriendRequestNotification(friendId, me, conversation.getId());
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("conversationId", conversation.getId());
@@ -147,7 +189,21 @@ public class ConversationController {
         Long a = Math.min(me.getId(), friendId);
         Long b = Math.max(me.getId(), friendId);
 
-        Conversation conversation = conversationRepository.findByUserAIdAndUserBId(a, b).orElse(null);
+        Conversation conversation = findBestConversationBetween(me.getId(), friendId);
+        if (conversation != null && "ACCEPTED".equalsIgnoreCase(conversation.getStatus())) {
+            return ResponseEntity.ok(Map.of(
+                    "conversationId", conversation.getId(),
+                    "status", "ACCEPTED",
+                    "initiatorId", conversation.getInitiatorId() != null ? conversation.getInitiatorId() : 0L
+            ));
+        }
+        if (conversation != null && "PENDING".equalsIgnoreCase(conversation.getStatus())) {
+            return ResponseEntity.ok(Map.of(
+                    "conversationId", conversation.getId(),
+                    "status", "PENDING",
+                    "initiatorId", conversation.getInitiatorId() != null ? conversation.getInitiatorId() : me.getId()
+            ));
+        }
         if (conversation == null) {
             conversation = new Conversation(a, b, me.getId(), "PENDING");
         } else {
@@ -187,6 +243,16 @@ public class ConversationController {
         if (!conv.getUserAId().equals(me.getId()) && !conv.getUserBId().equals(me.getId())) {
             return ResponseEntity.status(403).body("Not part of this conversation");
         }
+        Conversation best = findBestConversationBetween(conv.getUserAId(), conv.getUserBId());
+        if (best != null && "ACCEPTED".equalsIgnoreCase(best.getStatus())) {
+            return ResponseEntity.ok(Map.of("success", true, "status", "ACCEPTED", "conversationId", best.getId()));
+        }
+        if ("ACCEPTED".equalsIgnoreCase(conv.getStatus())) {
+            return ResponseEntity.ok(Map.of("success", true, "status", "ACCEPTED", "conversationId", id));
+        }
+        if ("PENDING".equalsIgnoreCase(conv.getStatus())) {
+            return ResponseEntity.ok(Map.of("success", true, "status", "PENDING", "conversationId", id));
+        }
 
         conv.setStatus("PENDING");
         conv.setInitiatorId(me.getId());
@@ -214,10 +280,11 @@ public class ConversationController {
     @GetMapping("/with/{friendId}")
     public ResponseEntity<?> getConversationWithUser(@PathVariable Long friendId, Authentication auth) {
         User me = currentUser(auth);
-        Long a = Math.min(me.getId(), friendId);
-        Long b = Math.max(me.getId(), friendId);
+        if (me.getId().equals(friendId)) {
+            return ResponseEntity.ok(Map.of("exists", false, "status", "SELF"));
+        }
 
-        Conversation conv = conversationRepository.findByUserAIdAndUserBId(a, b).orElse(null);
+        Conversation conv = findBestConversationBetween(me.getId(), friendId);
         if (conv == null) {
             return ResponseEntity.ok(Map.of("exists", false, "status", "NONE"));
         }
@@ -278,6 +345,12 @@ public class ConversationController {
         if (!conv.getUserAId().equals(me.getId()) && !conv.getUserBId().equals(me.getId())) {
             return ResponseEntity.status(403).body("Not part of this conversation");
         }
+        if (!"PENDING".equalsIgnoreCase(conv.getStatus())) {
+            return ResponseEntity.badRequest().body("Only a pending request can be accepted");
+        }
+        if (conv.getInitiatorId() != null && conv.getInitiatorId().equals(me.getId())) {
+            return ResponseEntity.badRequest().body("The request sender cannot accept their own request");
+        }
 
         conv.setStatus("ACCEPTED");
         conversationRepository.save(conv);
@@ -309,6 +382,9 @@ public class ConversationController {
         if (!conv.getUserAId().equals(me.getId()) && !conv.getUserBId().equals(me.getId())) {
             return ResponseEntity.status(403).body("Not part of this conversation");
         }
+        if ("ACCEPTED".equalsIgnoreCase(conv.getStatus())) {
+            return ResponseEntity.badRequest().body("Cannot decline an already accepted friendship");
+        }
 
         conv.setStatus("DECLINED");
         conversationRepository.save(conv);
@@ -318,6 +394,40 @@ public class ConversationController {
         event.put("conversationId", id);
         event.put("status", "DECLINED");
         event.put("declinedBy", me.getId());
+        messagingTemplate.convertAndSend("/topic/conversation." + id, event);
+        messagingTemplate.convertAndSend("/topic/user." + conv.getUserAId() + ".conversations", event);
+        messagingTemplate.convertAndSend("/topic/user." + conv.getUserBId() + ".conversations", event);
+
+        return ResponseEntity.ok(Map.of("success", true, "status", "DECLINED", "conversationId", id));
+    }
+
+    // Cancel an outgoing friend request
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<?> cancelRequest(@PathVariable Long id, Authentication auth) {
+        User me = currentUser(auth);
+        Conversation conv = conversationRepository.findById(id).orElse(null);
+        if (conv == null) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!conv.getUserAId().equals(me.getId()) && !conv.getUserBId().equals(me.getId())) {
+            return ResponseEntity.status(403).body("Not part of this conversation");
+        }
+        if (!"PENDING".equalsIgnoreCase(conv.getStatus()) ||
+            conv.getInitiatorId() == null ||
+            !conv.getInitiatorId().equals(me.getId())) {
+            return ResponseEntity.badRequest().body("Only the sender can cancel a pending request");
+        }
+
+        conv.setStatus("DECLINED");
+        conv.setInitiatorId(null);
+        conversationRepository.save(conv);
+
+        Map<String, Object> event = new HashMap<>();
+        event.put("type", "CONVERSATION_DECLINED");
+        event.put("action", "FRIEND_REQUEST_CANCELLED");
+        event.put("conversationId", id);
+        event.put("status", "DECLINED");
+        event.put("cancelledBy", me.getId());
         messagingTemplate.convertAndSend("/topic/conversation." + id, event);
         messagingTemplate.convertAndSend("/topic/user." + conv.getUserAId() + ".conversations", event);
         messagingTemplate.convertAndSend("/topic/user." + conv.getUserBId() + ".conversations", event);
@@ -337,7 +447,8 @@ public class ConversationController {
             if (otherId.equals(me.getId())) {
                 continue;
             }
-            if (!uniqueByOtherUser.containsKey(otherId)) {
+            Conversation existing = uniqueByOtherUser.get(otherId);
+            if (existing == null || (!"ACCEPTED".equalsIgnoreCase(existing.getStatus()) && "ACCEPTED".equalsIgnoreCase(conv.getStatus()))) {
                 uniqueByOtherUser.put(otherId, conv);
             }
         }

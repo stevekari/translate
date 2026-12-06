@@ -398,8 +398,11 @@ public class ChatWebSocketController {
         WebSocketEventListener.setUserCustomStatus(senderId, status);
 
         User user = userRepository.findById(senderId).orElse(null);
+        boolean isGoingOffline = "offline".equalsIgnoreCase(status);
+        java.time.LocalDateTime utcNow = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
         if (user != null) {
             user.setCustomStatus(status);
+            user.setLastSeen(utcNow);
             userRepository.save(user);
         }
 
@@ -407,8 +410,8 @@ public class ChatWebSocketController {
         event.put("userId", senderId);
         event.put("username", principal.getName());
         event.put("status", status);
-        event.put("lastSeen", null);
-        event.put("online", !"offline".equalsIgnoreCase(status));
+        event.put("lastSeen", isGoingOffline ? utcNow.toInstant(java.time.ZoneOffset.UTC).toEpochMilli() : null);
+        event.put("online", !isGoingOffline);
 
         messagingTemplate.convertAndSend("/topic/presence", event);
     }

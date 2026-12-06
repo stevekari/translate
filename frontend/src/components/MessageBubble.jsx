@@ -6,7 +6,7 @@ import MediaLightbox from './MediaLightbox';
 import LanguagePickerModal from './LanguagePickerModal';
 import GioVideoViewer from './GioVideoViewer';
 import { useLanguage } from '../contexts/LanguageContext';
-import { translateMessage } from '../api/conversationApi';
+import { translateMessage, quickTranslate } from '../api/conversationApi';
 import { getLanguageInfo } from '../utils/languages';
 import { speakText, stopSpeaking, isSpeaking } from '../utils/speechUtils';
 import { annotateCulturalTerms } from '../utils/familyDictionary';
@@ -109,6 +109,8 @@ export default function MessageBubble({
   const [copiedTranslation, setCopiedTranslation] = useState(false);
   const [showLangPicker, setShowLangPicker] = useState(false);
   const [isSpeakingTranslation, setIsSpeakingTranslation] = useState(false);
+  const translationsCacheRef = useRef({});
+  const lastTargetLangRef = useRef(null);
 
   const isDeleted = Boolean(message.isDeleted);
   const isEdited = Boolean(message.isEdited);
@@ -160,13 +162,16 @@ export default function MessageBubble({
     onReact?.(message.id, emoji);
   };
 
+  const isSpeakingRef = useRef(false);
+
   useEffect(() => {
     return () => {
-      if (isSpeakingTranslation) {
+      if (isSpeakingRef.current) {
         stopSpeaking();
+        isSpeakingRef.current = false;
       }
     };
-  }, [isSpeakingTranslation]);
+  }, []);
 
   const handleCopy = () => {
     if (parsed.text) {
@@ -188,9 +193,9 @@ export default function MessageBubble({
       return 'tw';
     }
 
-    // Spanish punctuation and common words
-    if (s.includes('¿') || s.includes('¡') || s.includes('ñ') ||
-        /\b(hola|cómo|como|estás|estas|bueno|buena|buenos|buenas|bien|días|noches|gracias|amigo|amiga|adiós|hoy|estoy|qué|que|por favor|genial|hasta luego|te amo|quiero|hacer|donde|dónde)\b/.test(s)) {
+    // Spanish punctuation, accents, and common words
+    if (s.includes('¿') || s.includes('¡') || s.includes('ñ') || /[áéíóú]/.test(s) ||
+        /\b(hola|cómo|como|estás|estas|está|esta|bueno|buena|buenos|buenas|bien|días|dias|tardes|noches|gracias|amigo|amiga|adiós|adios|hoy|estoy|qué|que|quién|quien|cuando|cuándo|porque|por qué|por favor|genial|hasta luego|te amo|te quiero|quiero|tengo|necesito|puedo|hacer|fuiste|fui|hombre|mujer|dinero|casa|donde|dónde|ahora|mañana|ayer|vale|entonces|para|por|con|muy|más|todo|nada|algo|yo|tú|nosotros|hablar|ayuda|sí)\b/.test(s)) {
       return 'es';
     }
 
@@ -215,38 +220,74 @@ export default function MessageBubble({
     }
 
     // English keywords
-    if (/\b(hello|hi|hey|good|morning|night|thank|thanks|how are you|great|yes|no|please|friend|doing|welcome|see you|love you|what are you doing|where|when|why)\b/.test(s)) {
+    if (/\b(hello|hi|hey|good|morning|afternoon|evening|night|thank|thanks|how are you|great|yes|no|please|friend|doing|welcome|see you|love you|what are you doing|where|when|why|want|need|going|help|call|send|sorry|okay)\b/.test(s)) {
       return 'en';
     }
 
     return 'auto';
   };
 
-  const handleTranslate = useCallback(async (customTargetLang, isManual = false) => {
+  const handleTranslate = useCallback(async (customTargetLang, isManual = false, explicitSourceLang = null) => {
     const langToUse = (typeof customTargetLang === 'string' && customTargetLang.trim().length > 0 && !customTargetLang.includes('object'))
-      ? customTargetLang.trim()
-      : userPreferredLang;
+      ? customTargetLang.trim().toLowerCase()
+      : String(userPreferredLang || 'en').toLowerCase();
 
-    if (!message?.id || isTranslating) return;
+    if ((!message?.id && !rawTranslatableText) || isTranslating) return;
+
+    const cached = translationsCacheRef.current[langToUse];
+    if (cached && cached.translatedText) {
+      const isSameText = cached.translatedText.trim().toLowerCase() === rawTranslatableText.trim().toLowerCase();
+      const isSameLang = cached.sourceLanguage && cached.targetLanguage && cached.sourceLanguage.toLowerCase() === cached.targetLanguage.toLowerCase();
+      if (!isManual && (isSameText || isSameLang)) {
+        setTranslation(null);
+      } else {
+        setTranslation(cached);
+        setShowOriginal(false);
+      }
+      setShowLangPicker(false);
+      return;
+    }
+
     setIsTranslating(true);
     setTranslationError(null);
     try {
-      const res = await translateMessage(message.id, langToUse);
+      let res = null;
+      if (message?.id && !explicitSourceLang) {
+        res = await translateMessage(message.id, langToUse, rawTranslatableText);
+      }
+      const needsQuickFallback =
+        !res ||
+        !res.translatedText ||
+        (res.translatedText.trim().toLowerCase() === rawTranslatableText.trim().toLowerCase() &&
+          res.sourceLanguage?.toLowerCase() !== langToUse);
+
+      if (needsQuickFallback && rawTranslatableText.trim()) {
+        const inferredSource = explicitSourceLang || (detectClientLang(rawTranslatableText) !== 'auto'
+          ? detectClientLang(rawTranslatableText)
+          : (langToUse === 'en' ? 'es' : langToUse === 'es' ? 'en' : 'auto'));
+        const quickRes = await quickTranslate(rawTranslatableText, langToUse, inferredSource);
+        if (quickRes && quickRes.translatedText) {
+          res = quickRes;
+        }
+      }
+
       if (res && res.translatedText) {
         const isSameText = res.translatedText.trim().toLowerCase() === rawTranslatableText.trim().toLowerCase();
         const isSameLang = res.sourceLanguage && res.targetLanguage && res.sourceLanguage.toLowerCase() === res.targetLanguage.toLowerCase();
 
-        // If it was an automatic attempt and the text is in the same language, do not show translation box
-        if (!isManual && (isSameText || isSameLang)) {
-          setTranslation(null);
-        } else {
+        if (!isSameText) {
+          translationsCacheRef.current[langToUse] = res;
           setTranslation(res);
           setShowOriginal(false);
+        } else {
+          if (!isManual || isSameLang) {
+            setTranslation(null);
+          } else {
+            setTranslationError('Could not translate right now. Tap to try another language.');
+          }
         }
-      } else {
-        if (isManual) {
-          setTranslationError(t('translationFailed'));
-        }
+      } else if (isManual) {
+        setTranslationError(t('translationFailed'));
       }
     } catch (err) {
       console.error('Translation error:', err);
@@ -260,40 +301,68 @@ export default function MessageBubble({
     }
   }, [message?.id, rawTranslatableText, isTranslating, userPreferredLang, t]);
 
-  // Auto-translate if user enabled auto-translation (default for everyone) and message is in a DIFFERENT language
+  // Auto-translate & live re-translate whenever userPreferredLang changes!
   useEffect(() => {
+    const normalizedTarget = String(userPreferredLang || 'en').toLowerCase();
     const isTranslatable = !isDeleted && ((parsed.type === 'text' && parsed.text?.trim()?.length > 0) || (parsed.type === 'audio' && parsed.transcript?.trim()?.length > 0));
     const isIncoming = !isMine;
     const isAutoTranslateEnabled = currentUser?.autoTranslate !== false;
+    const targetChanged = lastTargetLangRef.current !== null && lastTargetLangRef.current !== normalizedTarget;
+    lastTargetLangRef.current = normalizedTarget;
 
-    if (!isAutoTranslateEnabled || !isIncoming || !isTranslatable || translation || isTranslating) {
+    if (!isTranslatable) return;
+
+    const alreadyTranslatedToTarget =
+      translation?.targetLanguage &&
+      translation.targetLanguage.toLowerCase() === normalizedTarget;
+
+    // If user switched language while already viewing a translation -> switch/re-translate immediately!
+    if (targetChanged && translation && !alreadyTranslatedToTarget) {
+      handleTranslate(normalizedTarget, !isIncoming);
+      return;
+    }
+
+    if (!isAutoTranslateEnabled || !isIncoming || isTranslating) {
+      return;
+    }
+
+    if (alreadyTranslatedToTarget) {
       return;
     }
 
     const detectedLang = detectClientLang(rawTranslatableText);
-    const otherUserLang = friend?.preferredLanguage;
+    const otherUserLang = friend?.preferredLanguage?.toLowerCase();
 
-    // If text is definitely in the user's preferred language, do not translate
-    if (detectedLang !== 'auto' && detectedLang === userPreferredLang) {
+    // If text is definitely in the user's preferred language, clear any prior-language box
+    if (detectedLang !== 'auto' && detectedLang === normalizedTarget) {
+      if (translation) setTranslation(null);
       return;
     }
 
-    // If language is ambiguous but both users have the exact same preferred language, do not translate
-    if (detectedLang === 'auto' && otherUserLang && otherUserLang === userPreferredLang) {
+    // If language is ambiguous but both users have the exact same preferred language, skip auto-translate
+    if (detectedLang === 'auto' && otherUserLang && otherUserLang === normalizedTarget && !targetChanged) {
       return;
     }
 
-    // Different language detected! Automatically translate into receiver's preferred language
-    handleTranslate(userPreferredLang, false);
+    // Different language detected or target changed! Translate immediately into receiver's language
+    handleTranslate(normalizedTarget, false);
   }, [currentUser?.autoTranslate, isMine, isDeleted, parsed.type, parsed.text, parsed.transcript, translation, isTranslating, rawTranslatableText, userPreferredLang, friend?.preferredLanguage, handleTranslate]);
 
-  const handleQuickTranslateClick = () => {
+  const getSmartTargetLang = () => {
     const detected = detectClientLang(rawTranslatableText);
-    if (detected !== 'auto' && detected === userPreferredLang) {
-      setShowLangPicker(true);
-    } else {
-      handleTranslate(userPreferredLang, true);
+    const pref = String(userPreferredLang || 'en').toLowerCase();
+    if (detected !== 'auto' && detected === pref) {
+      return pref === 'es' ? 'en' : 'es';
     }
+    if (detected === 'en' && pref === 'en') return 'es';
+    if (detected === 'es' && pref === 'es') return 'en';
+    return pref;
+  };
+
+  const handleQuickTranslateClick = () => {
+    const smartTarget = getSmartTargetLang();
+    const detected = detectClientLang(rawTranslatableText);
+    handleTranslate(smartTarget, true, detected !== 'auto' ? detected : null);
   };
 
   const isCorruptedText = (txt) => {
@@ -316,24 +385,73 @@ export default function MessageBubble({
     }
   };
 
-  const handleToggleSpeak = (textToSpeak, langCode) => {
+  const handleToggleSpeak = (textToSpeak, langCode, e) => {
+    e?.stopPropagation?.();
     if (isSpeakingTranslation) {
+      isSpeakingRef.current = false;
       stopSpeaking();
       setIsSpeakingTranslation(false);
     } else {
       if (!textToSpeak || isCorruptedText(textToSpeak)) return;
+      isSpeakingRef.current = true;
+      setIsSpeakingTranslation(true);
       const success = speakText(
         textToSpeak,
         langCode,
-        () => setIsSpeakingTranslation(true),
-        () => setIsSpeakingTranslation(false),
-        () => setIsSpeakingTranslation(false)
+        () => {
+          isSpeakingRef.current = true;
+          setIsSpeakingTranslation(true);
+        },
+        () => {
+          isSpeakingRef.current = false;
+          setIsSpeakingTranslation(false);
+        },
+        () => {
+          isSpeakingRef.current = false;
+          setIsSpeakingTranslation(false);
+        }
       );
       if (!success) {
+        isSpeakingRef.current = false;
         setIsSpeakingTranslation(false);
       }
     }
   };
+
+  const handleReverseTranslation = () => {
+    if (!validTranslation || isTranslating) return;
+    const src = String(validTranslation.sourceLanguage || '').toLowerCase();
+    const tgt = String(validTranslation.targetLanguage || '').toLowerCase();
+    const nextTarget = src && src !== 'auto' && src !== tgt ? src : (tgt === 'es' ? 'en' : 'es');
+    const nextSource = tgt && tgt !== 'auto' ? tgt : (nextTarget === 'es' ? 'en' : 'es');
+    handleTranslate(nextTarget, true, nextSource);
+  };
+
+  const renderVoiceListenButton = (textToSpeak, langCode, label = 'Listen') => (
+    <button
+      type="button"
+      className={`translation-speak-btn ${isSpeakingTranslation ? 'speaking' : ''}`}
+      onClick={(e) => handleToggleSpeak(textToSpeak, langCode, e)}
+      title={isSpeakingTranslation ? 'Stop voice' : `Listen in ${getLangName(langCode)}`}
+      aria-label={isSpeakingTranslation ? 'Stop speaking' : `Listen in ${getLangName(langCode)}`}
+    >
+      {isSpeakingTranslation ? (
+        <>
+          <i className="fa-solid fa-volume-high speaking-pulse"></i>
+          <span className="tts-wave-bars">
+            <span className="b1"></span>
+            <span className="b2"></span>
+            <span className="b3"></span>
+          </span>
+        </>
+      ) : (
+        <>
+          <i className="fa-solid fa-volume-high"></i>
+          <span>{label}</span>
+        </>
+      )}
+    </button>
+  );
 
   const isDifferentLanguage = validTranslation && validTranslation.sourceLanguage && validTranslation.targetLanguage &&
     validTranslation.sourceLanguage.toLowerCase() !== validTranslation.targetLanguage.toLowerCase();
@@ -437,6 +555,22 @@ export default function MessageBubble({
                     disabled={isTranslating}
                   >
                     <i className="fa-solid fa-earth-americas"></i> {isTranslating ? t('translating') : `🌍 ${t('gioTranslate')}`}
+                  </button>
+                )}
+
+                {/* 🎓 Pronunciation Practice in Menu */}
+                {(validTranslation || parsed.text) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onPronounce?.(
+                        validTranslation && !showOriginal ? validTranslation.translatedText : parsed.text,
+                        validTranslation && !showOriginal ? validTranslation.targetLanguage : (detectClientLang(parsed.text) !== 'auto' ? detectClientLang(parsed.text) : 'en')
+                      );
+                    }}
+                  >
+                    <i className="fa-solid fa-graduation-cap" style={{ color: '#38bdf8' }}></i> Practice Accent
                   </button>
                 )}
 
@@ -595,140 +729,144 @@ export default function MessageBubble({
               </div>
             )}
 
-            {/* 🌍 GioTranslate Result Card at bottom */}
+            {/* Clean WhatsApp-Format Translation Attribution & Controls */}
             {validTranslation && (
-              <div className="message-translation-box">
-                <div className="translation-header">
-                  <div className="translation-langs-wrapper">
-                    <button
-                      type="button"
-                      className="translation-langs"
-                      onClick={() => setShowLangPicker(true)}
-                      title="Click to translate into any language"
-                    >
-                      <span className="source-lang-tag">
-                        {getLangFlag(validTranslation.sourceLanguage)} {getLangInitial(validTranslation.sourceLanguage)}
-                      </span>
-                      <i className="fa-solid fa-arrow-right lang-arrow"></i>
-                      <span className="target-lang-tag">
-                        {getLangFlag(validTranslation.targetLanguage)} {getLangInitial(validTranslation.targetLanguage)}
-                      </span>
-                      <i className="fa-solid fa-chevron-down lang-chevron"></i>
-                    </button>
-
-                    <LanguagePickerModal
-                      isOpen={showLangPicker}
-                      onClose={() => setShowLangPicker(false)}
-                      currentLanguage={validTranslation.targetLanguage || userPreferredLang}
-                      onSelectLanguage={(code) => handleTranslate(code)}
-                      title={`🌍 ${t('gioTranslate') || 'TranTranslate'}`}
-                      subtitle="Translate this message into any language"
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {/* 🔊 Voice Audio Speak Button */}
-                    <button
-                      type="button"
-                      className={`translation-speak-btn ${isSpeakingTranslation ? 'speaking' : ''}`}
-                      onClick={() => handleToggleSpeak(
-                        showOriginal ? parsed.text : validTranslation.translatedText,
-                        showOriginal ? validTranslation.sourceLanguage : validTranslation.targetLanguage
-                      )}
-                      title={isSpeakingTranslation ? 'Stop voice' : `Listen in ${getLangName(showOriginal ? validTranslation.sourceLanguage : validTranslation.targetLanguage)}`}
-                      aria-label="Listen translation aloud"
-                    >
-                      {isSpeakingTranslation ? (
-                        <>
-                          <i className="fa-solid fa-volume-high speaking-pulse"></i>
-                          <span className="tts-wave-bars">
-                            <span className="b1"></span>
-                            <span className="b2"></span>
-                            <span className="b3"></span>
-                          </span>
-                        </>
-                      ) : (
-                        <i className="fa-solid fa-volume-high"></i>
-                      )}
-                    </button>
-
-                    {/* 🎓 Pronunciation Coach Button */}
-                    <button
-                      type="button"
-                      className="message-coach-action-btn"
-                      onClick={() => onPronounce?.(
-                        showOriginal ? parsed.text : validTranslation.translatedText,
-                        showOriginal ? validTranslation.sourceLanguage : validTranslation.targetLanguage
-                      )}
-                      title="Pronunciation Coach - Practice native accent"
-                      aria-label="Practice pronunciation"
-                    >
-                      <i className="fa-solid fa-graduation-cap"></i>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="translation-toggle-btn"
-                      onClick={() => setShowOriginal(!showOriginal)}
-                      title={showOriginal ? 'Show translation' : 'See original message'}
-                    >
-                      {showOriginal ? (
-                        <>
-                          <i className="fa-solid fa-language"></i> {t('showTranslation') || 'Translation'}
-                        </>
-                      ) : (
-                        <>
-                          <i className="fa-solid fa-rotate-left"></i> {t('showOriginal') || 'Original'}
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="translation-copy-btn"
-                      onClick={handleCopyTranslation}
-                      title={copiedTranslation ? t('copiedTranslation') : t('copyTranslation')}
-                    >
-                      {copiedTranslation ? (
-                        <span style={{ color: '#fbbf24', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
-                          <i className="fa-solid fa-check"></i> Copied
-                        </span>
-                      ) : (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <i className="fa-regular fa-copy"></i>
-                        </span>
-                      )}
-                    </button>
-                  </div>
+              <div className="message-translation-box wa-translation-format">
+                <div className="wa-trans-meta-row">
+                  <i className="fa-solid fa-language wa-trans-meta-icon"></i>
+                  {showOriginal ? (
+                    <span className="wa-trans-meta-text">
+                      Showing original ({getLangName(validTranslation.sourceLanguage) || detectedSourceCode})
+                    </span>
+                  ) : (
+                    <span className="wa-trans-meta-text">
+                      Translated from {getLangName(validTranslation.sourceLanguage) || detectedSourceCode} to{' '}
+                      <button
+                        type="button"
+                        className="wa-trans-lang-inline-btn"
+                        onClick={() => setShowLangPicker(true)}
+                        title="Tap to change translation language"
+                      >
+                        {getLangFlag(validTranslation.targetLanguage)} {getLangName(validTranslation.targetLanguage)}
+                        <i className="fa-solid fa-chevron-down"></i>
+                      </button>
+                    </span>
+                  )}
                 </div>
 
-                {/* Subtext showing the other version */}
-                <div className="translation-original-hint">
-                  {showOriginal ? (
-                    <span><strong style={{ color: '#fbbf24' }}>🌍 {targetCode}:</strong> {validTranslation.translatedText}</span>
-                  ) : (
-                    <span><strong>Original ({detectedSourceCode}):</strong> {parsed.text}</span>
+                {!showOriginal && (
+                  <div className="translation-original-hint">
+                    <span className="trans-hint-label">Original:</span> {parsed.text}
+                  </div>
+                )}
+
+                {showOriginal && (
+                  <div className="translation-original-hint">
+                    <span className="trans-hint-label">Translated ({getLangName(validTranslation.targetLanguage)}):</span>{' '}
+                    {validTranslation.translatedText}
+                  </div>
+                )}
+
+                <div className="wa-trans-links-row">
+                  {renderVoiceListenButton(
+                    showOriginal ? parsed.text : validTranslation.translatedText,
+                    showOriginal ? validTranslation.sourceLanguage : validTranslation.targetLanguage,
+                    'Listen'
                   )}
+
+                  <button
+                    type="button"
+                    className="wa-trans-link-btn wa-trans-reverse-btn"
+                    onClick={handleReverseTranslation}
+                    disabled={isTranslating}
+                    title="Reverse translation direction"
+                  >
+                    <i className="fa-solid fa-right-left"></i> Reverse
+                  </button>
+
+                  <span className="wa-trans-dot" aria-hidden="true">·</span>
+
+                  <button
+                    type="button"
+                    className="wa-trans-link-btn"
+                    onClick={() => setShowOriginal(!showOriginal)}
+                  >
+                    {showOriginal ? (t('showTranslation') || 'See translation') : (t('showOriginal') || 'See original')}
+                  </button>
+
+                  <span className="wa-trans-dot" aria-hidden="true">·</span>
+
+                  <button
+                    type="button"
+                    className="wa-trans-link-btn"
+                    onClick={() => setShowLangPicker(true)}
+                  >
+                    Language
+                  </button>
+
+                  <span className="wa-trans-dot" aria-hidden="true">·</span>
+
+                  <button
+                    type="button"
+                    className="wa-trans-link-btn"
+                    onClick={handleCopyTranslation}
+                    title={copiedTranslation ? t('copiedTranslation') : t('copyTranslation')}
+                  >
+                    <i className={copiedTranslation ? 'fa-solid fa-check' : 'fa-regular fa-copy'}></i>{' '}
+                    {copiedTranslation ? 'Copied' : 'Copy'}
+                  </button>
                 </div>
               </div>
             )}
 
-            {/* Quick Translate Button: Clear, legible with readable label & target initial chip */}
-            {!validTranslation && !isMine && (
-              <button
-                type="button"
-                className="quick-translate-trigger"
-                onClick={handleQuickTranslateClick}
-                disabled={isTranslating}
-                title={`Translate into ${getLangName(targetCode)}. Click to translate.`}
-              >
-                <span className="trans-globe-icon">🌍</span>
-                <span className="trans-btn-label">
-                  {isTranslating ? (t('translating') || 'Translating...') : (t('translate') || 'Translate')}
-                </span>
-                <span className="trans-target-chip">{targetCode}</span>
-              </button>
+            {/* Clean WhatsApp-style Translate Pill + Old Animated Voice Listen Button */}
+            {!validTranslation && rawTranslatableText.trim().length > 0 && (
+              <div className="wa-bubble-bottom-actions">
+                <div className="wa-translate-chip-group">
+                  <button
+                    type="button"
+                    className="quick-translate-trigger"
+                    onClick={handleQuickTranslateClick}
+                    disabled={isTranslating}
+                    title={`Translate to ${getLangName(getSmartTargetLang())}`}
+                  >
+                    <i className="fa-solid fa-language"></i>
+                    <span>
+                      {isTranslating
+                        ? (t('translating') || 'Translating...')
+                        : `Translate to ${getLangName(getSmartTargetLang())}`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-translate-lang-chevron"
+                    onClick={() => setShowLangPicker(true)}
+                    disabled={isTranslating}
+                    title="Choose translation language"
+                    aria-label="Choose translation language"
+                  >
+                    <i className="fa-solid fa-chevron-down"></i>
+                  </button>
+                </div>
+
+                {renderVoiceListenButton(
+                  rawTranslatableText,
+                  detectClientLang(rawTranslatableText) !== 'auto'
+                    ? detectClientLang(rawTranslatableText)
+                    : (userPreferredLang || 'en'),
+                  'Listen'
+                )}
+              </div>
             )}
+
+            <LanguagePickerModal
+              isOpen={showLangPicker}
+              onClose={() => setShowLangPicker(false)}
+              currentLanguage={validTranslation?.targetLanguage || userPreferredLang}
+              onSelectLanguage={(code) => handleTranslate(code, true)}
+              title={`🌍 ${t('gioTranslate') || 'Translate Message'}`}
+              subtitle="Choose any language to translate this message"
+            />
 
             {translationError && (
               <div style={{ fontSize: '0.75rem', color: '#f87171', marginTop: '4px' }}>
@@ -845,6 +983,21 @@ export default function MessageBubble({
                         {getLangFlag(validTranslation.targetLanguage)} {getLangInitial(validTranslation.targetLanguage)}
                       </span>
                       <i className="fa-solid fa-chevron-down lang-chevron"></i>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="translation-en-es-flip-btn"
+                      onClick={() => {
+                        const currTarget = String(validTranslation.targetLanguage || '').toLowerCase();
+                        const nextTarget = currTarget === 'es' ? 'en' : 'es';
+                        const nextSource = nextTarget === 'es' ? 'en' : 'es';
+                        handleTranslate(nextTarget, true, nextSource);
+                      }}
+                      disabled={isTranslating}
+                      title="One-tap switch between EN ↔ ES"
+                    >
+                      {String(validTranslation.targetLanguage || '').toLowerCase() === 'es' ? 'ES → EN' : 'EN → ES'}
                     </button>
 
                     <LanguagePickerModal

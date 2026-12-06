@@ -2,9 +2,11 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { updateProfile, deleteAccount, getMe, getAllUsers, deleteUser, cleanDuplicateUsers, getBlockedUsers, unblockUser, blockUser, searchUsers } from '../api/userApi';
+import { getMyConversations, startConversation } from '../api/conversationApi';
 import { uploadMedia } from '../api/mediaApi';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
 import { getUserActivitySummary } from '../utils/timeAgo';
+import { isFriendDeleted, unmarkFriendDeleted } from '../utils/deletedFriends';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import { useLanguage } from '../contexts/LanguageContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -60,6 +62,11 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
   const [blockedUsersList, setBlockedUsersList] = useState([]);
   const [blockedLoading, setBlockedLoading] = useState(false);
   const [blockedSearchQuery, setBlockedSearchQuery] = useState('');
+
+  // Sidebar Widgets: Friends & Contacts State (moved from community wall into settings)
+  const [sidebarFriends, setSidebarFriends] = useState([]);
+  const [sidebarFriendsLoading, setSidebarFriendsLoading] = useState(false);
+  const [sidebarFriendSearch, setSidebarFriendSearch] = useState('');
 
   // Phase 2: Family Dictionary & Fading Immersion
   const [familyDict, setFamilyDict] = useState(() => getFamilyDictionary());
@@ -120,6 +127,60 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
       loadBlockedUsers();
     }
   }, [tab]);
+
+  // Load friends for the sidebar widgets card in settings
+  useEffect(() => {
+    let active = true;
+    const loadSidebarFriends = async () => {
+      setSidebarFriendsLoading(true);
+      try {
+        const convs = await getMyConversations().catch(() => []);
+        const currentId = user?.userId || user?.id;
+        const currentUsername = (user?.username || '').trim().toLowerCase();
+        const list = [];
+        const seenIds = new Set();
+        const seenUsernames = new Set();
+        if (currentId) {
+          seenIds.add(currentId);
+          seenIds.add(String(currentId));
+        }
+        if (currentUsername) seenUsernames.add(currentUsername);
+        if (Array.isArray(convs)) {
+          for (const c of convs) {
+            const u = c.otherUser;
+            if (!u || !u.id || isFriendDeleted(u)) continue;
+            if (c.status !== 'ACCEPTED') continue;
+            const uIdStr = String(u.id);
+            const uLower = (u.username || '').trim().toLowerCase();
+            if (
+              (currentId && (String(currentId) === uIdStr || currentId === u.id)) ||
+              (currentUsername && uLower === currentUsername) ||
+              seenIds.has(u.id) ||
+              seenIds.has(uIdStr) ||
+              (uLower && seenUsernames.has(uLower))
+            ) continue;
+            seenIds.add(u.id);
+            seenIds.add(uIdStr);
+            if (uLower) seenUsernames.add(uLower);
+            list.push({
+              id: u.id,
+              username: u.username,
+              displayName: u.displayName || u.username,
+              avatarUrl: u.avatarUrl,
+              conversationId: c.conversationId,
+            });
+          }
+        }
+        if (active) setSidebarFriends(list);
+      } catch (err) {
+        console.error('Failed to load sidebar friends for settings:', err);
+      } finally {
+        if (active) setSidebarFriendsLoading(false);
+      }
+    };
+    loadSidebarFriends();
+    return () => { active = false; };
+  }, [user]);
 
   const [candidateSearchQuery, setCandidateSearchQuery] = useState('');
   const [candidateUsers, setCandidateUsers] = useState([]);
@@ -193,6 +254,34 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
         u.username?.toLowerCase().includes(q)
     );
   }, [blockedUsersList, blockedSearchQuery]);
+
+  const filteredSidebarFriends = useMemo(() => {
+    if (!sidebarFriendSearch.trim()) return sidebarFriends;
+    const q = sidebarFriendSearch.toLowerCase();
+    return sidebarFriends.filter(
+      (f) =>
+        f.displayName?.toLowerCase().includes(q) || f.username?.toLowerCase().includes(q)
+    );
+  }, [sidebarFriends, sidebarFriendSearch]);
+
+  const handleOpenSidebarChat = async (friend) => {
+    unmarkFriendDeleted(friend.id, friend.username);
+    if (friend.conversationId) {
+      navigate(`/chat/${friend.conversationId}`);
+    } else {
+      try {
+        const conv = await startConversation(friend.id);
+        if (conv?.id) {
+          navigate(`/chat/${conv.id}`);
+        } else {
+          navigate('/friends');
+        }
+      } catch (err) {
+        console.error('Failed to start chat from settings sidebar:', err);
+        navigate('/friends');
+      }
+    }
+  };
 
   // Sync tab with URL query parameter
   useEffect(() => {
@@ -326,8 +415,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
         const q = userSearchQuery.trim().toLowerCase();
         const matchName = u.displayName?.toLowerCase().includes(q);
         const matchUser = u.username?.toLowerCase().includes(q);
-        const matchEmail = u.email?.toLowerCase().includes(q);
-        return matchName || matchUser || matchEmail;
+        return matchName || matchUser;
       }
       return true;
     });
@@ -472,14 +560,21 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
   };
 
   const handleSaveTranslationSettings = async (nextLang, nextAuto) => {
+    const resolvedLang = nextLang !== undefined ? nextLang : preferredLanguage;
+    const resolvedAuto = nextAuto !== undefined ? nextAuto : autoTranslate;
+    if (nextLang !== undefined) {
+      setPreferredLanguage(nextLang);
+      setLanguage(nextLang);
+    }
+    if (nextAuto !== undefined) setAutoTranslate(nextAuto);
+    onProfileUpdate?.({ preferredLanguage: resolvedLang, autoTranslate: resolvedAuto });
+
     try {
       setIsSaving(true);
       const updated = await updateProfile({
-        preferredLanguage: nextLang !== undefined ? nextLang : preferredLanguage,
-        autoTranslate: nextAuto !== undefined ? nextAuto : autoTranslate,
+        preferredLanguage: resolvedLang,
+        autoTranslate: resolvedAuto,
       });
-      if (nextLang !== undefined) setPreferredLanguage(nextLang);
-      if (nextAuto !== undefined) setAutoTranslate(nextAuto);
       onProfileUpdate?.(updated);
       setStatus({ type: 'success', text: t('profileUpdated') });
     } catch (err) {
@@ -620,6 +715,21 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
       icon: 'fa-solid fa-user-shield',
       badgeClass: 'fb-nav-rose',
       count: blockedUsersList.length,
+    },
+    {
+      id: 'sidebar-widgets',
+      title: 'Sidebar Widgets',
+      subtitle: 'Friends & contacts moved here from the wall',
+      icon: 'fa-solid fa-layer-group',
+      badgeClass: 'fb-nav-blue',
+      count: sidebarFriends.length,
+    },
+    {
+      id: 'ai-spotlight',
+      title: 'AI Tech Spotlight',
+      subtitle: 'Neural Voice, Deep Context Summary & Quantum E2E Privacy',
+      icon: 'fa-solid fa-bolt',
+      badgeClass: 'fb-nav-amber',
     },
     {
       id: 'users',
@@ -890,7 +1000,11 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                   <select
                     className="fb-select"
                     value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setLanguage(next);
+                      setPreferredLanguage(next);
+                    }}
                     aria-label="App Language"
                   >
                     {languageOptions.map((option) => (
@@ -1639,6 +1753,220 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
           </div>
         )}
 
+        {tab === 'sidebar-widgets' && (
+          <div className="settings-card sidebar-widgets-card">
+            <div className="fb-card-header">
+              <span className="fb-badge-meta">Widgets</span>
+              <h1>Sidebar Widgets</h1>
+              <p className="settings-sub">
+                Friends, contacts, and shortcuts have been moved here from the community wall so your wall stays focused on posts.
+              </p>
+            </div>
+
+            {/* Friends & Contacts Sidebar Card */}
+            <div className="sidebar-card friends-sidebar-card" style={{ marginBottom: '16px' }}>
+              <div className="sidebar-header">
+                <div className="sidebar-title-row">
+                  <i className="fa-solid fa-user-group sidebar-icon"></i>
+                  <h3>Friends & Contacts</h3>
+                </div>
+                <div className="sidebar-header-actions">
+                  <span className="sidebar-count-badge">{filteredSidebarFriends.length}</span>
+                </div>
+              </div>
+
+              {/* Friends Search Input */}
+              <div className="sidebar-search-box">
+                <i className="fa-solid fa-magnifying-glass search-mini-icon"></i>
+                <input
+                  type="text"
+                  placeholder="Search contacts..."
+                  value={sidebarFriendSearch}
+                  onChange={(e) => setSidebarFriendSearch(e.target.value)}
+                  className="sidebar-search-input"
+                />
+                {sidebarFriendSearch && (
+                  <button
+                    type="button"
+                    className="search-clear-btn"
+                    onClick={() => setSidebarFriendSearch('')}
+                    title="Clear search"
+                  >
+                    <i className="fa-solid fa-xmark"></i>
+                  </button>
+                )}
+              </div>
+
+              {/* Friends List Container */}
+              <div className="sidebar-friends-list">
+                {sidebarFriendsLoading ? (
+                  <div className="sidebar-loading">
+                    <i className="fa-solid fa-spinner fa-spin"></i>
+                    <span>Loading contacts...</span>
+                  </div>
+                ) : filteredSidebarFriends.length === 0 ? (
+                  <div className="sidebar-empty">
+                    <i className="fa-solid fa-user-xmark"></i>
+                    <p>No contacts found</p>
+                  </div>
+                ) : (
+                  filteredSidebarFriends.map((friend) => {
+                    const isOnline = onlineIds.includes(friend.id);
+                    const status = isOnline ? 'online' : 'offline';
+                    return (
+                      <div
+                        key={friend.id}
+                        className="sidebar-friend-item"
+                        onClick={() => handleOpenSidebarChat(friend)}
+                        title={`Click to chat with ${friend.displayName || friend.username}`}
+                      >
+                        <div className="friend-avatar-wrap">
+                          <img
+                            src={resolveAvatarUrl(friend.avatarUrl, friend.displayName || friend.username)}
+                            alt={friend.displayName || friend.username}
+                            className="friend-avatar"
+                            onError={(e) => handleAvatarError(e, friend.displayName || friend.username)}
+                          />
+                          <span className={`friend-status-dot ${status}`} />
+                        </div>
+                        <div className="friend-info">
+                          <span className="friend-name">
+                            {friend.displayName && friend.displayName.trim().toLowerCase() !== friend.username.trim().toLowerCase()
+                              ? friend.displayName
+                              : `@${friend.username}`}
+                          </span>
+                          <span className={`friend-status-label ${status}`} title={status}>{status}</span>
+                        </div>
+                        <div className="friend-actions-group">
+                          <button
+                            type="button"
+                            className="friend-chat-icon-btn"
+                            title="Send message"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenSidebarChat(friend);
+                            }}
+                          >
+                            <i className="fa-solid fa-comment-dots"></i>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="sidebar-footer-link">
+                <button
+                  type="button"
+                  onClick={() => navigate('/friends')}
+                  className="sidebar-see-all-btn"
+                >
+                  <i className="fa-solid fa-users"></i> See All Friends
+                </button>
+              </div>
+            </div>
+
+            {/* Shortcuts Sidebar Card */}
+            <div className="sidebar-card shortcuts-card">
+              <h4 className="shortcuts-title">Shortcuts</h4>
+              <div className="shortcuts-list">
+                <button type="button" className="shortcut-btn" onClick={() => navigate('/friends')}>
+                  <i className="fa-solid fa-comments shortcut-icon" style={{ color: '#1877f2' }}></i>
+                  <span>Direct Messages</span>
+                </button>
+                <button type="button" className="shortcut-btn" onClick={() => navigate('/calls')}>
+                  <i className="fa-solid fa-video shortcut-icon" style={{ color: '#10b981' }}></i>
+                  <span>Audio & Video Calls</span>
+                </button>
+                <button type="button" className="shortcut-btn" onClick={() => setTab('ai-spotlight')}>
+                  <i className="fa-solid fa-bolt shortcut-icon" style={{ color: '#eab308' }}></i>
+                  <span>AI Tech Spotlight & Quantum E2E</span>
+                </button>
+                <button type="button" className="shortcut-btn" onClick={() => navigate('/settings')}>
+                  <i className="fa-solid fa-gear shortcut-icon" style={{ color: '#8b5cf6' }}></i>
+                  <span>Settings</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'ai-spotlight' && (
+          <div className="settings-card fb-card ai-spotlight-settings-card">
+            <div className="fb-card-header">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span className="spotlight-header-badge-icon">
+                    <i className="fa-solid fa-bolt" style={{ color: '#eab308' }}></i>
+                  </span>
+                  <div>
+                    <h1 style={{ margin: 0 }}>AI Tech Spotlight</h1>
+                    <p className="settings-sub" style={{ margin: 0 }}>
+                      Explore GioStex AI capabilities: Neural Voice Dubbing, Deep Context Summaries &amp; Quantum E2E Privacy.
+                    </p>
+                  </div>
+                </div>
+                <span className="settings-spotlight-badge">New</span>
+              </div>
+            </div>
+
+            <div className="settings-spotlight-list">
+              {[
+                {
+                  id: 'neural-voice',
+                  icon: 'fa-solid fa-microphone-lines',
+                  color: '#1877f2',
+                  bg: 'rgba(24, 119, 242, 0.15)',
+                  title: 'Neural Voice Dubbing',
+                  desc: 'Instant speech synthesis in 100+ native dialects.',
+                  actionLabel: 'Language Settings',
+                  targetTab: 'translate',
+                },
+                {
+                  id: 'deep-context',
+                  icon: 'fa-solid fa-brain',
+                  color: '#8b5cf6',
+                  bg: 'rgba(139, 92, 246, 0.15)',
+                  title: 'Deep Context Summaries',
+                  desc: 'Catch up on long conversation threads in 1 tap.',
+                  actionLabel: 'Learning & Context',
+                  targetTab: 'immersion',
+                },
+                {
+                  id: 'quantum-e2e',
+                  icon: 'fa-solid fa-shield-halved',
+                  color: '#10b981',
+                  bg: 'rgba(16, 185, 129, 0.15)',
+                  title: 'Quantum E2E Privacy',
+                  desc: 'Next-gen encrypted storage for secret chats.',
+                  actionLabel: 'Security & Privacy',
+                  targetTab: 'security',
+                },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="settings-spotlight-item"
+                  onClick={() => setTab(item.targetTab)}
+                >
+                  <div className="settings-spotlight-icon" style={{ background: item.bg, color: item.color }}>
+                    <i className={item.icon}></i>
+                  </div>
+                  <div className="settings-spotlight-text">
+                    <strong>{item.title}</strong>
+                    <p>{item.desc}</p>
+                  </div>
+                  <span className="settings-spotlight-cta">
+                    <span>{item.actionLabel}</span>
+                    <i className="fa-solid fa-chevron-right"></i>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {tab === 'users' && (
           <div className="settings-card manage-users-card">
             <div className="manage-users-header">
@@ -1800,11 +2128,6 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                             )}
                           </div>
                           <div className="manage-user-details-line">
-                            {u.email && (
-                              <span className="manage-user-email">
-                                <i className="fa-regular fa-envelope"></i> {u.email}
-                              </span>
-                            )}
                             <span className="manage-user-activity">
                               <span
                                 className={`activity-pill-label ${activity.badgeClass}`}
@@ -2237,9 +2560,6 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                   </>
                 ) : (
                   <div className="manage-modal-user-name">@{deleteTargetUser.username}</div>
-                )}
-                {deleteTargetUser.email && (
-                  <div className="manage-modal-user-email">{deleteTargetUser.email}</div>
                 )}
               </div>
             </div>

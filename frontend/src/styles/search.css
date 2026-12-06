@@ -2,16 +2,25 @@
 
 .friends-search {
     position: relative;
-    margin: 12px 0 14px;
+    margin: 8px 0 10px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 
 .search-bar {
     position: relative;
     display: flex;
     align-items: center;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--surface-hi);
+    box-sizing: border-box;
+    overflow: hidden;
     transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
@@ -23,12 +32,15 @@
 
 .search-bar input {
     width: 100%;
+    min-width: 0;
     border: none;
     background: transparent;
-    padding: 10px 34px 10px 14px;
+    padding: 9px 32px 9px 12px;
+    margin: 0;
     color: var(--text);
-    font-size: 0.9rem;
+    font-size: 0.85rem;
     outline: none;
+    box-sizing: border-box;
 }
 
 .search-clear {
@@ -60,12 +72,15 @@
     top: calc(100% + 8px);
     left: 0;
     right: 0;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     z-index: 20;
     background: var(--surface-hi);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
-    padding: 8px;
+    padding: 6px;
     max-height: 320px;
     overflow-y: auto;
     overflow-x: hidden;

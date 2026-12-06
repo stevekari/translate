@@ -154,7 +154,7 @@ public class UserController {
 
     @GetMapping("/me")
     public UserDto getMe(Authentication auth) {
-        return new UserDto(currentUser(auth));
+        return new UserDto(currentUser(auth), true);
     }
 
     @GetMapping("/{id}/profile")
@@ -180,7 +180,7 @@ public class UserController {
             }
             p.put("status", status);
             p.put("online", isOnline);
-            p.put("lastSeen", u.getLastSeen());
+            p.put("lastSeen", u.getLastSeen() != null ? u.getLastSeen().toInstant(java.time.ZoneOffset.UTC).toEpochMilli() : null);
             p.put("displayName", u.getDisplayName());
             result.put(u.getId(), p);
         }
@@ -247,7 +247,7 @@ public class UserController {
         }
 
         userRepository.save(me);
-        UserDto dto = new UserDto(me);
+        UserDto dto = new UserDto(me, true);
         if (usernameChanged) {
             String newToken = jwtUtil.generateToken(me.getUsername());
             dto.setToken(newToken);

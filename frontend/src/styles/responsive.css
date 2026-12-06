@@ -151,8 +151,17 @@ iframe {
         min-height: auto !important;
         height: auto !important;
         max-height: none !important;
+        overflow-y: visible !important;
         border-radius: 16px;
         box-sizing: border-box !important;
+    }
+
+    .friends-sidebar .friends-list {
+        flex: 0 0 auto !important;
+        min-height: auto !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow-y: visible !important;
     }
 
     /* Page container wrappers */
@@ -193,6 +202,10 @@ iframe {
         min-width: 0;
         flex: 1;
         overflow: hidden;
+    }
+
+    .chat-header-handle {
+        display: none !important;
     }
 
     .chat-header-name {
@@ -245,9 +258,11 @@ iframe {
         font-size: 0.92rem;
     }
 
-    .message-bubble.has-translation {
-        min-width: min(300px, 92vw) !important;
-        max-width: 94% !important;
+    .message-bubble.has-translation,
+    .message-bubble:has(.message-translation-box) {
+        min-width: 0 !important;
+        max-width: 88% !important;
+        width: auto !important;
     }
 
     /* Chat Input Bar - Guaranteed Visible & Docked at Bottom */

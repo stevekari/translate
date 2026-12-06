@@ -49,6 +49,14 @@ export const LANG_TO_LOCALE = {
 
 let cachedVoices = [];
 let currentUtterance = null;
+let speakDelayTimer = null;
+
+function normalizeSpeechLang(langCode = 'en') {
+  const raw = String(langCode || 'en').trim().toLowerCase();
+  if (!raw || raw === 'auto' || raw === 'autodetect') return 'en';
+  if (raw === 'tw' || raw === 'twi' || raw === 'ak') return 'ak';
+  return raw;
+}
 
 function loadVoices() {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -76,9 +84,15 @@ export function isSpeechRecognitionSupported() {
 }
 
 export function stopSpeaking() {
+  if (speakDelayTimer) {
+    clearTimeout(speakDelayTimer);
+    speakDelayTimer = null;
+  }
   if (isSpeechSynthesisSupported()) {
     try {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
       currentUtterance = null;
     } catch (e) {
       console.warn('Error stopping speech synthesis:', e);
@@ -102,11 +116,11 @@ function scoreVoiceQuality(voice) {
   const name = voice.name.toLowerCase();
   let score = 10;
 
-  if (name.includes('natural') || name.includes('neural')) score += 50;
-  if (name.includes('google')) score += 40;
-  if (name.includes('siri') || name.includes('enhanced') || name.includes('premium')) score += 35;
-  if (name.includes('samantha') || name.includes('daniel') || name.includes('karen') || name.includes('luciana') || name.includes('thomas') || name.includes('anna')) score += 25;
-  if (voice.localService === false) score += 15; // Cloud-rendered natural voice in Chromium/Edge
+  if (voice.localService) score += 35; // Prefer reliable OS/device voices that don't stall offline
+  if (name.includes('natural') || name.includes('neural')) score += 30;
+  if (name.includes('siri') || name.includes('enhanced') || name.includes('premium')) score += 25;
+  if (name.includes('samantha') || name.includes('daniel') || name.includes('karen') || name.includes('luciana') || name.includes('monica') || name.includes('paulina') || name.includes('jorge') || name.includes('thomas') || name.includes('anna')) score += 20;
+  if (name.includes('google')) score += 15;
 
   return score;
 }
@@ -120,12 +134,14 @@ export function getAvailableVoicesForLanguage(langCode = 'en') {
   const voices = cachedVoices.length > 0 ? cachedVoices : (window.speechSynthesis.getVoices() || []);
   if (!voices || voices.length === 0) return [];
 
-  const locale = (LANG_TO_LOCALE[langCode?.toLowerCase()] || langCode || 'en-US').toLowerCase();
+  const norm = normalizeSpeechLang(langCode);
+  const shortCode = norm.split(/[-_]/)[0];
+  const locale = (LANG_TO_LOCALE[norm] || LANG_TO_LOCALE[shortCode] || norm || 'en-US').toLowerCase();
   const prefix = locale.slice(0, 2);
 
   const matched = voices.filter((v) => {
     const vLang = (v.lang || '').toLowerCase();
-    return vLang === locale || vLang.startsWith(prefix) || v.name.toLowerCase().includes(langCode?.toLowerCase());
+    return vLang === locale || vLang.startsWith(prefix) || v.name.toLowerCase().includes(shortCode);
   });
 
   return matched.sort((a, b) => scoreVoiceQuality(b) - scoreVoiceQuality(a));
@@ -170,55 +186,120 @@ export function speakText(
     return false;
   }
 
-  // Cancel any ongoing utterance and wake up speech engine
-  stopSpeaking();
-  if (typeof window.speechSynthesis.resume === 'function') {
+  const wasActive = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+  if (speakDelayTimer) {
+    clearTimeout(speakDelayTimer);
+    speakDelayTimer = null;
+  }
+  if (wasActive) {
     try {
-      window.speechSynthesis.resume();
+      window.speechSynthesis.cancel();
     } catch {}
   }
 
-  try {
-    const locale = LANG_TO_LOCALE[langCode?.toLowerCase()] || langCode || 'en-US';
-    const utterance = new SpeechSynthesisUtterance(text.trim());
-    utterance.lang = locale;
-    utterance.rate = typeof rate === 'number' ? rate : 0.95;
-    utterance.pitch = 1.0;
-    utterance.volume = 1.0;
-
-    const bestVoice = getBestVoiceForLanguage(langCode, preferredVoiceURI);
-    if (bestVoice) {
-      utterance.voice = bestVoice;
-    }
-
-    utterance.onstart = () => {
-      onStart?.();
-    };
-
-    utterance.onend = () => {
-      currentUtterance = null;
-      onEnd?.();
-    };
-
-    utterance.onerror = (err) => {
-      // Ignore canceled error if a new speech was triggered
-      if (err?.error === 'canceled' || err?.error === 'interrupted') {
-        currentUtterance = null;
-        return;
+  const runSpeak = () => {
+    try {
+      if (typeof window.speechSynthesis.resume === 'function' && window.speechSynthesis.paused) {
+        try {
+          window.speechSynthesis.resume();
+        } catch {}
       }
-      console.warn('Speech synthesis utterance error:', err);
-      currentUtterance = null;
-      onError?.(err);
-    };
 
-    currentUtterance = utterance;
-    window.speechSynthesis.speak(utterance);
+      const norm = normalizeSpeechLang(langCode);
+      const shortCode = norm.split(/[-_]/)[0];
+      const locale = LANG_TO_LOCALE[norm] || LANG_TO_LOCALE[shortCode] || (norm.includes('-') ? langCode : `${shortCode}-${shortCode.toUpperCase()}`) || 'en-US';
+      const utterance = new SpeechSynthesisUtterance(text.trim());
+      utterance.lang = locale;
+      utterance.rate = typeof rate === 'number' ? rate : 0.95;
+      utterance.pitch = 1.0;
+      utterance.volume = 1.0;
+
+      const bestVoice = getBestVoiceForLanguage(shortCode, preferredVoiceURI);
+      if (bestVoice) {
+        utterance.voice = bestVoice;
+      }
+
+      let finished = false;
+      let started = false;
+      const cleanup = () => {
+        finished = true;
+        currentUtterance = null;
+      };
+
+      utterance.onstart = () => {
+        started = true;
+        onStart?.();
+      };
+
+      utterance.onend = () => {
+        if (finished) return;
+        cleanup();
+        onEnd?.();
+      };
+
+      utterance.onerror = (err) => {
+        if (finished) return;
+        if (err?.error === 'canceled' || err?.error === 'interrupted') {
+          cleanup();
+          onEnd?.();
+          return;
+        }
+        console.warn('Speech synthesis utterance error:', err);
+        cleanup();
+        onError?.(err);
+      };
+
+      currentUtterance = utterance;
+      onStart?.();
+      window.speechSynthesis.speak(utterance);
+
+      // Watchdog: if Chromium cloud voice stalls silently without firing onstart, fallback to default system voice
+      setTimeout(() => {
+        if (!finished && !started && bestVoice && !window.speechSynthesis.speaking) {
+          try {
+            window.speechSynthesis.cancel();
+            const fallbackUtterance = new SpeechSynthesisUtterance(text.trim());
+            fallbackUtterance.lang = locale;
+            fallbackUtterance.rate = utterance.rate;
+            fallbackUtterance.onend = () => {
+              if (!finished) {
+                cleanup();
+                onEnd?.();
+              }
+            };
+            fallbackUtterance.onerror = () => {
+              if (!finished) {
+                cleanup();
+                onEnd?.();
+              }
+            };
+            currentUtterance = fallbackUtterance;
+            window.speechSynthesis.speak(fallbackUtterance);
+          } catch {
+            cleanup();
+            onEnd?.();
+          }
+        }
+      }, 450);
+
+      return true;
+    } catch (err) {
+      console.warn('Speech synthesis execution failed:', err);
+      onError?.(err);
+      return false;
+    }
+  };
+
+  if (wasActive) {
+    // Wait one tick after cancel() so Chromium/WebKit doesn't drop the new utterance
+    speakDelayTimer = setTimeout(() => {
+      speakDelayTimer = null;
+      runSpeak();
+    }, 65);
     return true;
-  } catch (err) {
-    console.warn('Speech synthesis execution failed:', err);
-    onError?.(err);
-    return false;
   }
+
+  return runSpeak();
 }
 
 /**

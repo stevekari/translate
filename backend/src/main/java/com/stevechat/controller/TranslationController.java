@@ -154,6 +154,20 @@ public class TranslationController {
             // 2. Perform translation
             TranslationResult result = translationService.translate(rawText, targetLang);
 
+            // Only persist to DB if translation actually succeeded or languages match intentionally
+            boolean translationUnchanged = result.getTranslatedText() == null
+                    || result.getTranslatedText().trim().equalsIgnoreCase(rawText.trim());
+            boolean sameLangResult = result.getSourceLanguage() != null
+                    && result.getSourceLanguage().equalsIgnoreCase(result.getTargetLanguage());
+            if (translationUnchanged && !sameLangResult) {
+                return ResponseEntity.ok(new MessageTranslationDto(
+                        messageId,
+                        result.getTargetLanguage(),
+                        result.getSourceLanguage(),
+                        result.getTranslatedText() != null ? result.getTranslatedText() : rawText
+                ));
+            }
+
             // 3. Save to repository (with fallback if DB fails)
             try {
                 MessageTranslation translationToSave;

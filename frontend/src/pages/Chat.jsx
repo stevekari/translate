@@ -23,7 +23,7 @@ import LanguagePickerModal from '../components/LanguagePickerModal';
 import { getLanguageInfo } from '../utils/languages';
 import { getMessagePreview } from '../utils/messageContent';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
-import { formatTimeAgo, getUserActivitySummary } from '../utils/timeAgo';
+import { formatTimeAgo, formatLastSeenText, getUserActivitySummary, useRelativeTimeTick } from '../utils/timeAgo';
 import { isFriendDeleted, markFriendAsDeleted, unmarkFriendDeleted } from '../utils/deletedFriends';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useWebRTCCall } from '../hooks/useWebRTCCall';
@@ -212,9 +212,7 @@ export default function Chat({ currentUserId, currentUser }) {
 
   const handleChatLanguageSelect = async (code) => {
     setChatLanguage(code);
-    if (['en', 'de', 'nl', 'tw', 'es', 'fr', 'pt'].includes(code)) {
-      setLanguage(code);
-    }
+    setLanguage(code);
     try {
       await updateProfile({ preferredLanguage: code, autoTranslate });
       const rawUser = localStorage.getItem('user');
@@ -310,7 +308,9 @@ export default function Chat({ currentUserId, currentUser }) {
       const otherId = c.otherUser.id || c.otherUser.userId;
       if (otherId && effectiveCurrentUserId && String(otherId) === String(effectiveCurrentUserId)) return false;
       if (c.otherUser.username && currentUser?.username && c.otherUser.username.trim().toLowerCase() === currentUser.username.trim().toLowerCase()) return false;
-      return (c.status === 'ACCEPTED' || String(c.conversationId) === String(conversationId));
+      const isCurrent = String(c.conversationId) === String(conversationId);
+      const hasChatted = Boolean(c.lastMessage && String(c.lastMessage).trim().length > 0);
+      return isCurrent || (c.status === 'ACCEPTED' && hasChatted);
     }
   );
 
@@ -536,6 +536,7 @@ export default function Chat({ currentUserId, currentUser }) {
     initialOffer: location.state?.incomingCall || null,
   });
 
+  useRelativeTimeTick(30000);
   const friendId = friend?.userId || friend?._id || friend?.id;
   const friendPresence = friendId ? userStatuses[String(friendId)] : null;
   const isFriendPresent = friendId ? onlineIds.some((i) => String(i) === String(friendId)) : false;
@@ -545,7 +546,7 @@ export default function Chat({ currentUserId, currentUser }) {
 
   const friendStatusType = isFriendBusy ? 'busy' : isFriendOnline ? 'online' : 'offline';
   const friendLastSeenTime = friendPresence?.lastSeen || friend?.lastSeen;
-  const friendLastSeenText = !isFriendOnline && friendLastSeenTime ? `Last seen ${formatTimeAgo(friendLastSeenTime)}` : null;
+  const friendLastSeenText = !isFriendOnline && friendLastSeenTime ? formatLastSeenText(false, friendLastSeenTime, friendCustomStatus) : null;
   const friendStatusLabel = isFriendBusy
     ? t('busy')
     : isFriendOnline
@@ -841,7 +842,6 @@ export default function Chat({ currentUserId, currentUser }) {
                 status={conv.status}
                 initiatorId={conv.initiatorId}
                 currentUserId={currentUserId}
-                onAvatarClick={(f) => setSelectedProfileUser(f)}
                 onContextMenu={(e, f, cId) => handleContextMenu(e, f, cId)}
                 onDelete={(f, e, cId) => handleDeleteFriend(f, e, cId)}
                 onClick={() => navigate(`/chat/${conv.conversationId}`, { state: { friend: conv.otherUser } })}
@@ -921,6 +921,21 @@ export default function Chat({ currentUserId, currentUser }) {
                 </div>
               </div>
               <div className="chat-header-actions">
+                {/* One-Tap Chat Language Picker (WhatsApp style - works on mobile & desktop) */}
+                {isAccepted && (
+                  <button
+                    type="button"
+                    className="chat-en-es-quick-pill"
+                    onClick={() => setShowChatLangModal(true)}
+                    title={`Translate chat messages to ${chatLangInfo.name} — Tap to change language`}
+                    aria-label="Change chat translation language"
+                  >
+                    <span>{chatLangInfo.flag || '🌐'}</span>
+                    <span>{(chatLangInfo.code || 'en').toUpperCase()}</span>
+                    <i className="fa-solid fa-chevron-down" style={{ fontSize: '0.58rem', opacity: 0.85 }} />
+                  </button>
+                )}
+
                 {/* Desktop Quick Tools: Language Pill & Immersion Mode */}
                 <div className="chat-header-desktop-tools">
                   {isAccepted && (
@@ -1090,17 +1105,17 @@ export default function Chat({ currentUserId, currentUser }) {
               {isDeclined && (
                 <div className="person-hero-status declined">
                   <div className="hero-status-tag">
-                    <i className="fa-solid fa-ban"></i> Request Declined
+                    <i className="fa-solid fa-user-plus"></i> Not Connected Yet
                   </div>
-                  <p>Previous chat request was declined.</p>
+                  <p>Send a friend request like Facebook to connect and chat.</p>
                   <button
                     type="button"
                     className="btn-req-resend"
                     onClick={handleResendRequest}
                     disabled={requestActionLoading}
                     style={{
-                      background: 'linear-gradient(135deg, #d97706, #f59e0b)',
-                      color: '#12100c',
+                      background: 'linear-gradient(135deg, #1877f2, #1d9bf0)',
+                      color: '#ffffff',
                       border: 'none',
                       borderRadius: '8px',
                       padding: '8px 14px',
@@ -1113,7 +1128,7 @@ export default function Chat({ currentUserId, currentUser }) {
                       marginTop: '6px'
                     }}
                   >
-                    <i className="fa-solid fa-rotate-right"></i> Send Request Again
+                    <i className="fa-solid fa-user-plus"></i> Add Friend
                   </button>
                 </div>
               )}
@@ -1231,9 +1246,9 @@ export default function Chat({ currentUserId, currentUser }) {
         {isDeclined && (
           <div className="chat-request-bar declined-request" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <i className="fa-solid fa-ban declined-ban-icon"></i>
+              <i className="fa-solid fa-user-plus declined-ban-icon"></i>
               <div className="chat-request-info">
-                <span>This chat request was declined.</span>
+                <span>Add as a friend to message directly.</span>
               </div>
             </div>
             <button
@@ -1242,8 +1257,8 @@ export default function Chat({ currentUserId, currentUser }) {
               onClick={handleResendRequest}
               disabled={requestActionLoading}
               style={{
-                background: 'linear-gradient(135deg, #d97706, #f59e0b)',
-                color: '#12100c',
+                background: 'linear-gradient(135deg, #1877f2, #1d9bf0)',
+                color: '#ffffff',
                 border: 'none',
                 borderRadius: '8px',
                 padding: '8px 14px',
@@ -1255,7 +1270,7 @@ export default function Chat({ currentUserId, currentUser }) {
                 gap: '6px'
               }}
             >
-              <i className="fa-solid fa-rotate-right"></i> Send Request Again
+              <i className="fa-solid fa-user-plus"></i> Add Friend
             </button>
           </div>
         )}
@@ -1399,8 +1414,12 @@ export default function Chat({ currentUserId, currentUser }) {
         <VoiceTranslateModal
           isOpen={showVoiceTranslateModal}
           onClose={() => setShowVoiceTranslateModal(false)}
-          initialSourceLang={currentUser?.preferredLanguage || language || 'en'}
-          initialTargetLang={chatLanguage || friend?.preferredLanguage || currentUser?.preferredLanguage || 'en'}
+          initialSourceLang={String(chatLanguage || '').toLowerCase().startsWith('es') ? 'es' : 'en'}
+          initialTargetLang={
+            String(chatLanguage || '').toLowerCase().startsWith('es')
+              ? 'en'
+              : (chatLanguage && !String(chatLanguage).toLowerCase().startsWith('en') ? chatLanguage : 'es')
+          }
           friendName={friendDisplayName}
           onSendToChat={(translatedText, originalSpokenText) => {
             const payload = {

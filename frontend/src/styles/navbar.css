@@ -284,7 +284,8 @@
     pointer-events: none;
 }
 
-.fb-mobile-menu-btn {
+.fb-mobile-menu-btn,
+.fb-mobile-avatar-trigger {
     display: none !important;
 }
 
@@ -496,43 +497,109 @@
         display: none !important;
     }
 
+    /* ======================================================================
+       MOBILE-ONLY X (TWITTER) TOP NAVBAR REDESIGN (<= 768px)
+       Desktop (> 768px) remains completely unaffected.
+       ====================================================================== */
     .navbar.fb-navbar {
+        position: sticky;
+        top: 0;
         display: flex;
+        align-items: center;
         justify-content: space-between;
-        padding: 0 10px;
-        height: 52px;
+        padding: 0 12px;
+        height: 54px;
+        background: rgba(10, 14, 23, 0.86);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+    }
+
+    :root[data-theme='light'] .navbar.fb-navbar {
+        background: rgba(255, 255, 255, 0.88);
+        border-bottom-color: rgba(15, 23, 42, 0.08);
+        box-shadow: 0 2px 14px rgba(15, 23, 42, 0.06);
+    }
+
+    /* Top-left X profile avatar trigger */
+    .fb-mobile-avatar-trigger {
+        display: inline-flex !important;
+        position: relative;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        cursor: pointer;
+        flex-shrink: 0;
+    }
+
+    .fb-mobile-top-avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1.5px solid rgba(29, 155, 240, 0.5);
+    }
+
+    .fb-mobile-top-dot {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        border: 2px solid #0a0e17;
+    }
+
+    :root[data-theme='light'] .fb-mobile-top-dot {
+        border-color: #ffffff;
+    }
+
+    .fb-mobile-top-dot.online { background: #22c55e; }
+    .fb-mobile-top-dot.busy { background: #f59e0b; }
+    .fb-mobile-top-dot.offline { background: #94a3b8; }
+
+    /* Center brand mark cleanly on mobile like X */
+    .fb-brand {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
     }
 
     .fb-logo {
-        width: 36px;
-        height: 36px;
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+        box-shadow: 0 2px 10px rgba(29, 155, 240, 0.25);
     }
 
     .fb-nav-right {
         gap: 6px;
     }
 
-    .fb-circle-btn {
-        width: 34px;
-        height: 34px;
-        font-size: 0.9rem;
+    /* Hide redundant desktop/menu buttons on mobile (top-left avatar & bottom Menu tab handle drawer) */
+    .fb-messenger-nav-btn,
+    .fb-profile-wrap,
+    .fb-logout-btn,
+    .theme-toggle,
+    .fb-mobile-menu-btn {
+        display: none !important;
     }
 
-    .fb-nav-toggle-group {
-        gap: 4px;
-        padding: 2px 4px;
-        display: inline-flex !important;
-        align-items: center !important;
-    }
-
-    /* On mobile, hide duplicate settings & theme buttons from top navbar since they are in mobile bottom nav */
     .fb-nav-toggle-group .fb-settings-btn,
     .fb-nav-toggle-group .theme-toggle,
     .fb-nav-toggle-group .qr-nav-btn {
         display: none !important;
     }
 
-    /* Top livescore button on mobile: always visible, clean tap target */
     .top-navbar-livescore-btn {
         display: inline-flex !important;
         visibility: visible !important;
@@ -543,60 +610,66 @@
         flex-shrink: 0 !important;
     }
 
-    /* GioAI Quick Button on mobile: prominent, visible, purple sparkle */
     .gioai-circle-btn {
         display: inline-flex !important;
         visibility: visible !important;
         opacity: 1 !important;
-        width: 34px !important;
-        height: 34px !important;
+        width: 32px !important;
+        height: 32px !important;
         flex-shrink: 0 !important;
-        font-size: 0.95rem !important;
-    }
-
-    .fb-profile-avatar {
-        width: 32px;
-        height: 32px;
-    }
-
-    .fb-mobile-menu-btn {
-        display: inline-flex !important;
-        align-items: center;
-        justify-content: center;
-        width: 34px !important;
-        height: 34px !important;
-        font-size: 0.95rem !important;
-        color: var(--text);
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid var(--border);
-        border-radius: 50%;
-        cursor: pointer;
-        flex-shrink: 0;
+        font-size: 0.9rem !important;
+        border-radius: 50% !important;
     }
 }
 
 @media (max-width: 380px) {
     .navbar.fb-navbar {
-        padding: 0 8px;
+        padding: 0 10px;
     }
 
     .fb-logo {
-        width: 32px;
-        height: 32px;
-    }
-
-    .fb-circle-btn {
-        width: 32px;
-        height: 32px;
-        font-size: 0.85rem;
+        width: 30px;
+        height: 30px;
     }
 
     .fb-nav-right {
-        gap: 4px;
+        gap: 5px;
     }
+}
 
-    .fb-profile-avatar {
-        width: 30px;
+.fb-lang-pill-btn {
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 9999px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+    background: var(--surface-hi, rgba(255, 255, 255, 0.08));
+    color: inherit;
+    font-size: 0.75rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+}
+
+.fb-lang-pill-btn:hover {
+    background: rgba(24, 119, 242, 0.16);
+    border-color: rgba(24, 119, 242, 0.45);
+}
+
+.fb-lang-pill-btn i {
+    font-size: 0.62rem;
+    opacity: 0.75;
+}
+
+@media (max-width: 480px) {
+    .fb-lang-pill-btn {
         height: 30px;
+        padding: 0 7px;
+        font-size: 0.7rem;
+        gap: 3px;
     }
 }

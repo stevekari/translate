@@ -135,7 +135,7 @@ export default function CreateReelModal({ isOpen, user, onClose, onReelCreated }
         const postRes = await createPost({
           content: caption.trim() ? caption.trim() : 'Shared a 5h status reel',
           mediaUrl: reelItems[0]?.url || '',
-          mediaType: mode === 'video' ? 'video' : 'image',
+          mediaType: mode === 'video' ? 'reel_video' : 'reel_image',
         });
         if (postRes && postRes.id) {
           backendPostId = postRes.id;
@@ -179,11 +179,11 @@ export default function CreateReelModal({ isOpen, user, onClose, onReelCreated }
         <div className="create-reel-header">
           <div className="create-reel-title-group">
             <div className="create-reel-icon-badge">
-              <i className="fa-solid fa-camera-retro" />
+              <i className="fa-solid fa-clapperboard" />
             </div>
             <div className="create-reel-title-text">
-              <h3>Create Status / Reel</h3>
-              <span>Instagram-Style • 5h Expiry</span>
+              <h3>Create Reel</h3>
+              <span>Facebook &amp; Instagram Reels • 5h Story</span>
             </div>
           </div>
           <button
@@ -251,22 +251,34 @@ export default function CreateReelModal({ isOpen, user, onClose, onReelCreated }
                 </div>
               )}
 
-              {/* Photo Previews */}
+              {/* Facebook & Instagram 9:16 Photo Reel Preview + Thumbnail Strip */}
               {photos.length > 0 && (
-                <div className="photos-preview-grid">
-                  {photos.map((p, idx) => (
-                    <div key={idx} className="photo-preview-item">
-                      <img src={p.previewUrl} alt={`Photo ${idx + 1}`} className="photo-preview-img" />
-                      <button
-                        type="button"
-                        className="photo-remove-btn"
-                        onClick={() => handleRemovePhoto(idx)}
-                        title="Remove photo"
-                      >
-                        <i className="fa-solid fa-xmark" />
-                      </button>
-                    </div>
-                  ))}
+                <div className="reel-composer-ig-stage">
+                  <div className="reel-ig-stage-frame">
+                    <img
+                      src={photos[0].previewUrl}
+                      alt="Reel cover preview"
+                      className="reel-ig-stage-media"
+                    />
+                    <span className="reel-ig-stage-badge">
+                      <i className="fa-solid fa-clapperboard" /> 9:16 Reel ({photos.length})
+                    </span>
+                  </div>
+                  <div className="photos-preview-grid">
+                    {photos.map((p, idx) => (
+                      <div key={idx} className="photo-preview-item">
+                        <img src={p.previewUrl} alt={`Photo ${idx + 1}`} className="photo-preview-img" />
+                        <button
+                          type="button"
+                          className="photo-remove-btn"
+                          onClick={() => handleRemovePhoto(idx)}
+                          title="Remove photo"
+                        >
+                          <i className="fa-solid fa-xmark" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -303,26 +315,28 @@ export default function CreateReelModal({ isOpen, user, onClose, onReelCreated }
               )}
 
               {video && !videoError && (
-                <div style={{ position: 'relative', marginTop: '10px' }}>
-                  <video
-                    src={video.previewUrl}
-                    style={{ width: '100%', maxHeight: '220px', borderRadius: '12px', background: '#000' }}
-                    controls
-                    playsInline
-                  />
+                <div className="reel-composer-ig-stage">
+                  <div className="reel-ig-stage-frame">
+                    <video
+                      src={video.previewUrl}
+                      className="reel-ig-stage-media"
+                      controls
+                      playsInline
+                    />
+                    <button
+                      type="button"
+                      className="photo-remove-btn"
+                      onClick={handleRemoveVideo}
+                      style={{ position: 'absolute', top: '10px', right: '10px' }}
+                      title="Change video"
+                    >
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                  </div>
                   <div className="video-duration-badge valid">
                     <i className="fa-solid fa-circle-check" />
                     <span>Duration: {video.duration.toFixed(1)}s / 30s max</span>
                   </div>
-                  <button
-                    type="button"
-                    className="photo-remove-btn"
-                    onClick={handleRemoveVideo}
-                    style={{ position: 'absolute', top: '10px', right: '10px' }}
-                    title="Change video"
-                  >
-                    <i className="fa-solid fa-xmark" />
-                  </button>
                 </div>
               )}
             </div>
@@ -356,8 +370,8 @@ export default function CreateReelModal({ isOpen, user, onClose, onReelCreated }
                 </>
               ) : (
                 <>
-                  <i className="fa-solid fa-paper-plane" />
-                  <span>Share 5h Reel</span>
+                  <i className="fa-solid fa-clapperboard" />
+                  <span>Share Reel</span>
                 </>
               )}
             </button>

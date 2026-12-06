@@ -4,6 +4,17 @@ export const getPosts = async () => {
   return api.get('/api/posts').catch(() => api.get('/posts')).then((res) => res.data);
 };
 
+export const getUserPosts = async (userId) => {
+  try {
+    const res = await api.get(`/api/posts/user/${userId}`);
+    return res.data;
+  } catch (primaryError) {
+    if (primaryError?.response?.status === 403) throw primaryError;
+    const res = await api.get(`/posts/user/${userId}`);
+    return res.data;
+  }
+};
+
 export const createPost = async (postData) => {
   return api.post('/api/posts', postData).catch(() => api.post('/posts', postData)).then((res) => res.data);
 };

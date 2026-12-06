@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, useState } from 'react';
+import { WORLD_LANGUAGES } from '../utils/languages';
 
 const translations = {
   en: {
@@ -238,30 +239,54 @@ const friendCountLabels = {
 };
 
 const validLanguages = ['en', 'de', 'nl', 'tw', 'es', 'fr', 'pt'];
+const supportedWorldCodes = WORLD_LANGUAGES.map((l) => l.code);
+
+const normalizeAppLanguage = (code) => {
+  if (!code || typeof code !== 'string') return 'en';
+  const clean = code.trim().toLowerCase();
+  if (clean === 'twi' || clean === 'ak') return 'tw';
+  if (supportedWorldCodes.includes(clean) || validLanguages.includes(clean)) {
+    return clean;
+  }
+  return 'en';
+};
 
 const LanguageContext = createContext(null);
 
 export function LanguageProvider({ children }) {
   const [language, setLanguage] = useState(() => {
     const saved = localStorage.getItem('language');
-    return validLanguages.includes(saved) ? saved : 'en';
+    if (saved) return normalizeAppLanguage(saved);
+    try {
+      const rawUser = localStorage.getItem('user');
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (parsed?.preferredLanguage) return normalizeAppLanguage(parsed.preferredLanguage);
+      }
+    } catch {}
+    return 'en';
   });
 
   const value = useMemo(() => {
-    const currentLang = validLanguages.includes(language) ? language : 'en';
-    const activeDict = translations[currentLang] || translations.en;
+    const currentLang = normalizeAppLanguage(language);
+    const uiLang = validLanguages.includes(currentLang) ? currentLang : 'en';
+    const activeDict = translations[uiLang] || translations.en;
 
     return {
       language: currentLang,
       setLanguage: (nextLanguage) => {
-        const validated = validLanguages.includes(nextLanguage) ? nextLanguage : 'en';
+        const validated = normalizeAppLanguage(nextLanguage);
         setLanguage(validated);
         localStorage.setItem('language', validated);
+        localStorage.setItem('gio_news_target_lang', validated);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('giochat-language-changed', { detail: { language: validated } }));
+        }
       },
       t: (key, values = {}) => {
         if (!key) return '';
         const raw = key === 'friendsCount'
-          ? (friendCountLabels[currentLang] || friendCountLabels.en)
+          ? (friendCountLabels[uiLang] || friendCountLabels.en)
           : (activeDict?.[key] ?? translations.en?.[key] ?? key);
 
         if (typeof raw !== 'string') {
@@ -269,15 +294,11 @@ export function LanguageProvider({ children }) {
         }
         return raw.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
       },
-      languageOptions: [
-        { value: 'en', flag: '🇬🇧', label: '🇬🇧 English' },
-        { value: 'de', flag: '🇩🇪', label: '🇩🇪 Deutsch' },
-        { value: 'nl', flag: '🇳🇱', label: '🇳🇱 Nederlands' },
-        { value: 'tw', flag: '🇬🇭', label: '🇬🇭 Twi (Akan)' },
-        { value: 'es', flag: '🇪🇸', label: '🇪🇸 Español' },
-        { value: 'fr', flag: '🇫🇷', label: '🇫🇷 Français' },
-        { value: 'pt', flag: '🇵🇹', label: '🇵🇹 Português' }
-      ]
+      languageOptions: WORLD_LANGUAGES.map((l) => ({
+        value: l.code,
+        flag: l.flag,
+        label: `${l.flag} ${l.name}`,
+      }))
     };
   }, [language]);
 

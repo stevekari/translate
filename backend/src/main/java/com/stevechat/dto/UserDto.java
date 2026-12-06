@@ -1,5 +1,6 @@
 package com.stevechat.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.stevechat.entity.User;
 import java.time.LocalDateTime;
 
@@ -13,6 +14,7 @@ public class UserDto {
     private String customStatus;
     private String preferredLanguage;
     private Boolean autoTranslate;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss'Z'", timezone = "UTC")
     private LocalDateTime lastSeen;
     private LocalDateTime createdAt;
     private String authProvider;
@@ -22,11 +24,17 @@ public class UserDto {
     public UserDto() {}
 
     public UserDto(User user) {
+        this(user, false);
+    }
+
+    public UserDto(User user, boolean includeEmail) {
         if (user != null) {
             this.id = user.getId();
             this.username = user.getUsername();
             this.displayName = user.getDisplayName();
-            this.email = user.getEmail();
+            if (includeEmail) {
+                this.email = user.getEmail();
+            }
             this.avatarUrl = user.getAvatarUrl();
             this.bio = user.getBio();
             this.customStatus = user.getCustomStatus();

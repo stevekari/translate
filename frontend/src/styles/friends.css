@@ -3,14 +3,18 @@
 .friends-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     overflow-y: auto;
     overflow-x: hidden;
     scroll-behavior: smooth;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
     scrollbar-color: rgba(245, 158, 11, 0.35) transparent;
-    padding-right: 4px;
+    padding-right: 0;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 
 .friends-list::-webkit-scrollbar {
@@ -37,39 +41,41 @@
 .friend-card {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
-    background: #101524;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    border-radius: 16px;
+    gap: 10px;
+    padding: 9px 10px;
+    background: var(--surface-hi, #101524);
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+    border-radius: 14px;
     cursor: pointer;
     min-width: 0;
     width: 100%;
+    max-width: 100%;
     box-sizing: border-box;
     overflow: hidden;
-    margin-bottom: 6px;
+    margin-bottom: 2px;
     transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
 .friend-card:hover {
     border-color: rgba(65, 98, 255, 0.35);
-    background: #181f33;
+    background: var(--surface, #181f33);
     transform: translateY(-1px);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
 }
 
 .friend-card.active {
     border-color: #4162ff;
-    background: #182038;
-    box-shadow: 0 4px 16px rgba(65, 98, 255, 0.22);
+    background: rgba(65, 98, 255, 0.12);
+    box-shadow: 0 4px 16px rgba(65, 98, 255, 0.2);
 }
 
 .friends-page-layout {
     width: min(1100px, 100%);
     padding: 20px 18px;
     display: grid;
-    grid-template-columns: 320px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
     gap: 16px;
+    box-sizing: border-box;
 }
 
 @media (max-width: 900px) {
@@ -95,12 +101,28 @@
         min-height: auto;
         height: auto;
         max-height: none;
+        overflow-y: visible !important;
         border-radius: 14px;
+    }
+
+    .chat-sidebar.friends-sidebar .friends-list {
+        flex: 0 0 auto !important;
+        min-height: auto !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow-y: visible !important;
     }
 }
 
 .friends-sidebar {
     min-height: calc(100vh - 105px);
+    height: auto;
+    overflow-y: auto;
+}
+
+.friends-sidebar .friends-list {
+    flex: 1 1 auto !important;
+    min-height: 0;
 }
 
 .friends-placeholder {
@@ -115,14 +137,14 @@
 
 .friend-avatar-wrap {
     position: relative;
-    width: 46px;
-    height: 46px;
+    width: 40px;
+    height: 40px;
     flex-shrink: 0;
 }
 
 .friend-avatar {
-    width: 46px;
-    height: 46px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     object-fit: cover;
 }
@@ -183,7 +205,7 @@
 .friend-name {
     font-weight: 600;
     font-family: var(--font-display);
-    font-size: 0.95rem;
+    font-size: 0.88rem;
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -192,8 +214,17 @@
     max-width: 100%;
 }
 
+.friend-name-wrap .family-role-badge-tag {
+    max-width: 85px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 1;
+    font-size: 0.66rem;
+}
+
 .friend-username-sub {
-    font-size: 0.78rem;
+    font-size: 0.74rem;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -203,7 +234,7 @@
 }
 
 .friend-time {
-    font-size: 11px;
+    font-size: 0.68rem;
     color: var(--text-muted);
     flex-shrink: 0;
     white-space: nowrap;
@@ -215,12 +246,12 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
 }
 
 .friend-preview {
-    font-size: 13px;
+    font-size: 0.78rem;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -466,29 +497,59 @@
 }
 
 .friend-card-quick-actions {
-    display: none;
+    display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     margin-left: 6px;
     flex-shrink: 0;
 }
 
-.friend-card:hover .friend-card-quick-actions {
-    display: flex;
+@media (hover: hover) and (pointer: fine) {
+    .friend-card-quick-actions {
+        opacity: 0.72;
+        transition: opacity 0.15s ease;
+    }
+
+    .friend-card:hover .friend-card-quick-actions {
+        opacity: 1;
+    }
+}
+
+.friend-card-msg-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: none;
+    background: rgba(24, 119, 242, 0.14);
+    color: #3b82f6;
+    cursor: pointer;
+    font-size: 0.72rem;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+}
+
+.friend-card-msg-btn:hover {
+    background: #1877f2;
+    color: #ffffff;
+    transform: scale(1.1);
 }
 
 .friend-card-trash-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     border-radius: 6px;
     border: none;
     background: rgba(239, 68, 68, 0.12);
     color: #ef4444;
     cursor: pointer;
-    font-size: 0.75rem;
+    font-size: 0.72rem;
+    flex-shrink: 0;
     transition: all 0.15s ease;
 }
 
@@ -807,4 +868,390 @@
 .wa-btn-delete:hover {
     background: #dc2626;
     transform: translateY(-1px);
+}
+
+/* Facebook Friends Directory Hub in Desktop Right Pane */
+.friends-placeholder.friends-fb-hub {
+    align-items: stretch;
+    justify-content: flex-start;
+    padding: 20px;
+    overflow-y: auto;
+}
+
+.fb-friends-directory {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.fb-friends-directory-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+.fb-friends-directory-header h2 {
+    margin: 0 0 4px;
+    font-size: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fb-friends-directory-header h2 i {
+    color: #1877f2;
+}
+
+.fb-friends-directory-header p {
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--muted, #94a3b8);
+}
+
+.fb-friends-total-pill {
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(29, 155, 240, 0.14);
+    color: #1d9bf0;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+
+.fb-friends-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 14px;
+}
+
+.fb-friend-dir-card {
+    border: 1px solid var(--border, rgba(148, 163, 184, 0.14));
+    border-radius: 18px;
+    overflow: hidden;
+    background: var(--surface-2, rgba(255, 255, 255, 0.03));
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.fb-friend-dir-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(29, 155, 240, 0.35);
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.24);
+}
+
+.fb-friend-dir-photo-btn {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 0.88;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    overflow: hidden;
+    background: rgba(15, 23, 42, 0.5);
+}
+
+.fb-friend-dir-photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.fb-friend-dir-status {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    background: rgba(15, 23, 42, 0.8);
+    color: #cbd5e1;
+}
+
+.fb-friend-dir-status.online {
+    color: #4ade80;
+}
+
+.fb-friend-dir-body {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.fb-friend-dir-name-btn {
+    border: none;
+    background: transparent;
+    padding: 0;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: inherit;
+}
+
+.fb-friend-dir-name-btn strong {
+    font-size: 0.95rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fb-friend-dir-name-btn span {
+    font-size: 0.78rem;
+    color: var(--muted, #94a3b8);
+}
+
+.fb-friend-dir-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.fb-friend-dir-btn {
+    height: 34px;
+    border-radius: 9999px;
+    border: none;
+    font-size: 0.82rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.fb-friend-dir-btn.primary {
+    background: #1d9bf0;
+    color: #ffffff;
+}
+
+.fb-friend-dir-btn.primary:hover {
+    background: #1a8cd8;
+}
+
+.fb-friend-dir-btn.secondary {
+    background: rgba(148, 163, 184, 0.14);
+    color: inherit;
+}
+
+/* ==========================================================================
+   Facebook Messenger Mobile & Sidebar Experience
+   ========================================================================== */
+
+.messenger-sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.messenger-sidebar-header h2 {
+    margin: 0;
+    font-size: 1.32rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.messenger-online-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    background: rgba(49, 162, 76, 0.14);
+    color: #31a24c;
+    font-size: 0.74rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.messenger-online-pill-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #31a24c;
+    box-shadow: 0 0 0 2px rgba(49, 162, 76, 0.25);
+}
+
+.messenger-active-rail-wrap {
+    margin: 2px 0 10px;
+    padding: 2px 0 6px;
+    border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+}
+
+.messenger-active-rail {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 4px 2px 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.messenger-active-rail::-webkit-scrollbar {
+    display: none;
+}
+
+.messenger-active-bubble {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    width: 60px;
+    flex: 0 0 auto;
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: inherit;
+    text-align: center;
+}
+
+.messenger-active-avatar-box {
+    position: relative;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    padding: 2px;
+    background: rgba(148, 163, 184, 0.16);
+    transition: transform 0.15s ease;
+}
+
+.messenger-active-avatar-box.online {
+    background: linear-gradient(135deg, #0084ff, #31a24c);
+}
+
+.messenger-active-bubble:hover .messenger-active-avatar-box {
+    transform: scale(1.04);
+}
+
+.messenger-active-avatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    border: 2px solid var(--surface, #101524);
+    box-sizing: border-box;
+}
+
+.messenger-active-dot {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #31a24c;
+    border: 2.5px solid var(--surface, #101524);
+}
+
+.messenger-active-ago-pill {
+    position: absolute;
+    right: -2px;
+    bottom: -1px;
+    padding: 1px 5px;
+    border-radius: 9999px;
+    font-size: 0.6rem;
+    font-weight: 800;
+    background: var(--surface-hi, #1e293b);
+    color: #31a24c;
+    border: 1.5px solid var(--surface, #101524);
+    line-height: 1.15;
+}
+
+.messenger-active-name {
+    width: 100%;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text, #e2e8f0);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Messenger clean row appearance inside FriendsList sidebar */
+.friends-sidebar.messenger-shell .friend-card {
+    background: transparent;
+    border-color: transparent;
+    border-radius: 14px;
+    padding: 9px 10px;
+    margin-bottom: 2px;
+}
+
+.friends-sidebar.messenger-shell .friend-card:hover {
+    background: rgba(0, 132, 255, 0.09);
+    border-color: rgba(0, 132, 255, 0.18);
+    transform: none;
+    box-shadow: none;
+}
+
+.friends-sidebar.messenger-shell .friend-avatar-wrap,
+.friends-sidebar.messenger-shell .friend-avatar {
+    width: 48px;
+    height: 48px;
+}
+
+.friends-sidebar.messenger-shell .online-dot {
+    width: 13px;
+    height: 13px;
+}
+
+.friends-sidebar.messenger-shell .online-dot.online {
+    background: #31a24c;
+}
+
+.friends-sidebar.messenger-shell .friend-card-msg-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgba(0, 132, 255, 0.14);
+    color: #0084ff;
+    font-size: 0.82rem;
+}
+
+.friends-sidebar.messenger-shell .friend-card-msg-btn:hover {
+    background: #0084ff;
+    color: #ffffff;
+}
+
+.friend-card-profile-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--text, #e2e8f0);
+    cursor: pointer;
+    font-size: 0.78rem;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+}
+
+.friend-card-profile-btn:hover {
+    background: rgba(29, 155, 240, 0.2);
+    color: #38bdf8;
+}
+
+.friends-sidebar.messenger-shell .unread-badge {
+    background: #0084ff;
+    box-shadow: 0 2px 8px rgba(0, 132, 255, 0.45);
 }

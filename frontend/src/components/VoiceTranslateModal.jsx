@@ -12,14 +12,14 @@ import {
 import { quickTranslate } from '../api/conversationApi';
 import '../styles/voiceTranslate.css';
 
-// Quick phrase chips for instant 1-tap testing
+// Quick phrase chips (EN + ES) for instant 1-tap testing
 const QUICK_PHRASES = [
   { label: 'Hello, how are you? 👋', text: 'Hello, how are you?' },
+  { label: '¡Hola! ¿Cómo estás? 🇪🇸', text: '¡Hola! ¿Cómo estás?' },
   { label: 'Thank you very much! 🙏', text: 'Thank you very much!' },
-  { label: 'Nice to meet you! ✨', text: 'Nice to meet you!' },
-  { label: 'Where is the train station? 🚆', text: 'Where is the train station?' },
-  { label: 'How much does this cost? 🏷️', text: 'How much does this cost?' },
+  { label: 'Muchas gracias 🙏', text: 'Muchas gracias' },
   { label: 'Can you help me, please? 🤝', text: 'Can you help me, please?' },
+  { label: 'Necesito ayuda por favor 🤝', text: 'Necesito ayuda por favor' },
 ];
 
 export default function VoiceTranslateModal({
@@ -75,12 +75,17 @@ export default function VoiceTranslateModal({
     };
   }, []);
 
-  // Sync initial props
+  // Sync initial props (never leave source and target identical)
   useEffect(() => {
-    if (initialSourceLang) setSourceLang(initialSourceLang === 'auto' ? 'en' : initialSourceLang);
-    if (initialTargetLang && initialTargetLang !== initialSourceLang) {
-      setTargetLang(initialTargetLang);
-    }
+    const nextSrc = initialSourceLang && initialSourceLang !== 'auto' ? initialSourceLang : 'en';
+    const nextTgt =
+      initialTargetLang && initialTargetLang.toLowerCase() !== nextSrc.toLowerCase()
+        ? initialTargetLang
+        : nextSrc.toLowerCase().startsWith('es')
+        ? 'en'
+        : 'es';
+    setSourceLang(nextSrc);
+    setTargetLang(nextTgt);
   }, [initialSourceLang, initialTargetLang]);
 
   // Perform translation
@@ -310,6 +315,47 @@ export default function VoiceTranslateModal({
             </span>
             <h2 className="voice-trans-heading">Speak & Translate With Natural Voice</h2>
           </div>
+        </div>
+
+        {/* Quick One-Tap EN <-> ES Mode Presets */}
+        <div className="voice-trans-presets-bar">
+          <button
+            type="button"
+            className={`voice-trans-preset-btn ${sourceLang === 'en' && targetLang === 'es' ? 'active' : ''}`}
+            onClick={() => {
+              setSourceLang('en');
+              setTargetLang('es');
+              if (inputText.trim()) {
+                triggerTranslation(inputText, 'en', 'es', false);
+              }
+            }}
+          >
+            <span>🇺🇸 EN → 🇪🇸 ES</span>
+          </button>
+          <button
+            type="button"
+            className={`voice-trans-preset-btn ${sourceLang === 'es' && targetLang === 'en' ? 'active' : ''}`}
+            onClick={() => {
+              setSourceLang('es');
+              setTargetLang('en');
+              if (inputText.trim()) {
+                triggerTranslation(inputText, 'es', 'en', false);
+              }
+            }}
+          >
+            <span>🇪🇸 ES → 🇺🇸 EN</span>
+          </button>
+          {inputText.trim() && (
+            <button
+              type="button"
+              className="voice-trans-translate-now-btn"
+              onClick={() => triggerTranslation(inputText, sourceLang, targetLang, false)}
+              disabled={isTranslating}
+            >
+              <i className={`fa-solid ${isTranslating ? 'fa-spinner fa-spin' : 'fa-language'}`}></i>
+              <span>{isTranslating ? 'Translating...' : 'Translate Now'}</span>
+            </button>
+          )}
         </div>
 
         {/* Language Selector Bar with Quick Swap */}

@@ -1,9 +1,38 @@
 package com.stevechat.dto;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 
 public class PostDto {
+    public static class LikerSummary {
+        private Long id;
+        private String username;
+        private String displayName;
+        private String avatarUrl;
+
+        public LikerSummary() {}
+
+        public LikerSummary(Long id, String username, String displayName, String avatarUrl) {
+            this.id = id;
+            this.username = username;
+            this.displayName = displayName;
+            this.avatarUrl = avatarUrl;
+        }
+
+        public Long getId() { return id; }
+        public void setId(Long id) { this.id = id; }
+
+        public String getUsername() { return username; }
+        public void setUsername(String username) { this.username = username; }
+
+        public String getDisplayName() { return displayName; }
+        public void setDisplayName(String displayName) { this.displayName = displayName; }
+
+        public String getAvatarUrl() { return avatarUrl; }
+        public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
+    }
+
     private Long id;
     private Long userId;
     private String username;
@@ -16,6 +45,7 @@ public class PostDto {
     private int likeCount;
     private boolean likedByMe;
     private Set<Long> likedUserIds;
+    private List<LikerSummary> likedUsers;
     private int commentsCount;
     private LocalDateTime createdAt;
 
@@ -56,6 +86,9 @@ public class PostDto {
 
     public Set<Long> getLikedUserIds() { return likedUserIds; }
     public void setLikedUserIds(Set<Long> likedUserIds) { this.likedUserIds = likedUserIds; }
+
+    public List<LikerSummary> getLikedUsers() { return likedUsers; }
+    public void setLikedUsers(List<LikerSummary> likedUsers) { this.likedUsers = likedUsers; }
 
     public int getCommentsCount() { return commentsCount; }
     public void setCommentsCount(int commentsCount) { this.commentsCount = commentsCount; }

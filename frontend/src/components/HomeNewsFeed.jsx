@@ -31,13 +31,10 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
     return localStorage.getItem('gio_news_auto_translate') === 'true';
   });
 
-  // Sync target language whenever user profile or app language loads
+  // Sync target language whenever user profile or app language changes
   useEffect(() => {
-    const saved = localStorage.getItem('gio_news_target_lang');
-    if (!saved) {
-      const preferred = user?.preferredLanguage || currentAppLang || 'en';
-      setTargetLang(preferred);
-    }
+    const preferred = user?.preferredLanguage || currentAppLang || 'en';
+    setTargetLang(preferred);
   }, [user?.preferredLanguage, currentAppLang]);
 
   const [newsList, setNewsList] = useState(FALLBACK_NEWS);
@@ -186,19 +183,20 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
     }
   };
 
-  // Auto-translate batch effect when autoTranslate is on or targetLang changes
+  // Auto-translate batch effect in parallel when autoTranslate is on or targetLang changes
   useEffect(() => {
     if (!autoTranslate || !newsList || newsList.length === 0) return;
 
     let isMounted = true;
     const batchTranslate = async () => {
-      for (const article of newsList.slice(0, 6)) {
-        if (!isMounted) break;
+      const pending = newsList.slice(0, 6).filter((article) => {
         const existing = translations[article.id];
-        if (!existing || existing.targetLang !== targetLang) {
-          await handleTranslateArticle(article, targetLang);
-        }
-      }
+        return !existing || existing.targetLang !== targetLang;
+      });
+      if (!isMounted || pending.length === 0) return;
+      await Promise.allSettled(
+        pending.map((article) => handleTranslateArticle(article, targetLang))
+      );
     };
 
     batchTranslate();

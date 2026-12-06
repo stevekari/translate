@@ -13,7 +13,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -21,8 +23,17 @@ import java.util.Map;
 public class DefaultTranslationService implements TranslationService {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultTranslationService.class);
+    private static final int MAX_CACHE_ENTRIES = 3000;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
+    private final Map<String, TranslationResult> translationCache = Collections.synchronizedMap(
+            new LinkedHashMap<String, TranslationResult>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, TranslationResult> eldest) {
+                    return size() > MAX_CACHE_ENTRIES;
+                }
+            }
+    );
 
     // Rich offline phrase dictionary mapping lowercased phrase -> (targetLang -> translatedText)
     private static final Map<String, Map<String, String>> DICT = new HashMap<>();
@@ -69,20 +80,73 @@ public class DefaultTranslationService implements TranslationService {
         addEntry("i love you", "es", "te amo / te quiero", "fr", "je t'aime", "de", "ich liebe dich", "nl", "ik hou van jou", "pt", "eu te amo", "tw", "medɔ wo", "en", "i love you");
         addEntry("me pɛ sɛ yɛkɔ", "en", "I want us to go", "es", "Quiero que nos vayamos", "fr", "Je veux que nous partions", "de", "Ich möchte, dass wir gehen", "tw", "me pɛ sɛ yɛkɔ");
         addEntry("wo ho te sɛn?", "en", "How are you?", "es", "¿Cómo estás?", "fr", "Comment vas-tu ?", "de", "Wie geht es dir?", "tw", "wo ho te sɛn?");
+        // Expanded EN <-> ES everyday chat phrases
+        addEntry("good afternoon", "es", "buenas tardes", "en", "good afternoon", "fr", "bon après-midi", "pt", "boa tarde");
+        addEntry("buenas tardes", "en", "Good afternoon", "es", "buenas tardes", "fr", "Bon après-midi", "pt", "Boa tarde");
+        addEntry("good evening", "es", "buenas noches", "en", "good evening");
+        addEntry("i am fine", "es", "estoy bien", "en", "I am fine");
+        addEntry("i'm fine", "es", "estoy bien", "en", "I'm fine");
+        addEntry("estoy bien", "en", "I am fine", "es", "estoy bien");
+        addEntry("todo bien", "en", "All good", "es", "todo bien");
+        addEntry("what's up", "es", "¿qué tal?", "en", "what's up");
+        addEntry("qué tal", "en", "How's it going?", "es", "¿qué tal?");
+        addEntry("que tal", "en", "How's it going?", "es", "¿qué tal?");
+        addEntry("where are you", "es", "¿dónde estás?", "en", "where are you");
+        addEntry("¿dónde estás?", "en", "Where are you?", "es", "¿dónde estás?");
+        addEntry("donde estas", "en", "Where are you?", "es", "¿dónde estás?");
+        addEntry("i need help", "es", "necesito ayuda", "en", "I need help");
+        addEntry("necesito ayuda", "en", "I need help", "es", "necesito ayuda");
+        addEntry("please", "es", "por favor", "en", "please");
+        addEntry("por favor", "en", "Please", "es", "por favor");
+        addEntry("sorry", "es", "lo siento", "en", "sorry");
+        addEntry("lo siento", "en", "I'm sorry", "es", "lo siento");
+        addEntry("excuse me", "es", "disculpa", "en", "excuse me");
+        addEntry("disculpa", "en", "Excuse me", "es", "disculpa");
+        addEntry("i miss you", "es", "te extraño", "en", "I miss you");
+        addEntry("te extraño", "en", "I miss you", "es", "te extraño");
+        addEntry("call me", "es", "llámame", "en", "call me");
+        addEntry("llámame", "en", "Call me", "es", "llámame");
+        addEntry("llamame", "en", "Call me", "es", "llámame");
+        addEntry("wait a moment", "es", "espera un momento", "en", "wait a moment");
+        addEntry("espera un momento", "en", "Wait a moment", "es", "espera un momento");
+        addEntry("okay", "es", "está bien", "en", "okay");
+        addEntry("ok", "es", "está bien", "en", "ok");
+        addEntry("está bien", "en", "Okay / That's fine", "es", "está bien");
+        addEntry("esta bien", "en", "Okay / That's fine", "es", "está bien");
+        addEntry("muchas gracias", "en", "Thank you very much", "es", "muchas gracias");
+        addEntry("thank you very much", "es", "muchas gracias", "en", "thank you very much");
+        addEntry("nice to meet you", "es", "mucho gusto", "en", "nice to meet you");
+        addEntry("mucho gusto", "en", "Nice to meet you", "es", "mucho gusto");
+        addEntry("te quiero", "en", "I love you", "es", "te quiero");
+        addEntry("yo también", "en", "Me too", "es", "yo también");
+        addEntry("me too", "es", "yo también", "en", "me too");
+        addEntry("i don't understand", "es", "no entiendo", "en", "I don't understand");
+        addEntry("no entiendo", "en", "I don't understand", "es", "no entiendo");
+        addEntry("hablas inglés", "en", "Do you speak English?", "es", "¿hablas inglés?");
+        addEntry("do you speak spanish", "es", "¿hablas español?", "en", "do you speak Spanish");
     }
 
     public DefaultTranslationService(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
+                .connectTimeout(Duration.ofSeconds(3))
                 .build();
     }
 
     private String normalizeLanguageCode(String code) {
         if (code == null || code.isBlank()) return "en";
-        String lower = code.trim().toLowerCase();
+        String lower = code.trim().toLowerCase(Locale.ROOT);
         if ("twi".equals(lower) || "tw".equals(lower)) {
             return "ak"; // Akan / Twi in Google Translate
+        }
+        if ("auto".equals(lower) || "autodetect".equals(lower)) {
+            return "auto";
+        }
+        if (!"zh-cn".equals(lower) && !"zh-tw".equals(lower) && lower.contains("-")) {
+            return lower.substring(0, lower.indexOf('-'));
+        }
+        if (lower.contains("_")) {
+            return lower.substring(0, lower.indexOf('_'));
         }
         return lower;
     }
@@ -117,9 +181,10 @@ public class DefaultTranslationService implements TranslationService {
             return "tw";
         }
 
-        // Spanish punctuation and common words
+        // Spanish punctuation, accents, and common words
         if (str.contains("¿") || str.contains("¡") || str.contains("ñ") || str.contains("Ñ")
-                || lower.matches(".*\\b(hola|cómo|como|estás|estas|bueno|buena|buenos|buenas|días|noches|gracias|amigo|amiga|adiós|hoy|estoy|hacer|llamada|quieres|bien|donde|dónde|qué|que|por favor|genial|hasta|luego)\\b.*")) {
+                || str.matches(".*[áéíóúÁÉÍÓÚ].*")
+                || lower.matches(".*\\b(hola|cómo|como|estás|estas|está|esta|bueno|buena|buenos|buenas|días|dias|tardes|noches|gracias|amigo|amiga|adiós|adios|hoy|estoy|hacer|fuiste|fui|hombre|mujer|llamada|llámame|quiero|quieres|tengo|tienes|necesito|puedo|puedes|bien|donde|dónde|qué|que|quién|quien|cuando|cuándo|porque|por qué|por favor|genial|hasta|luego|vale|entonces|ahora|mañana|ayer|aqui|aquí|también|tambien|yo|tú|nosotros|ellos|ellas|esto|eso|esta|este|para|por|con|sin|pero|muy|mucho|poco|todo|nada|algo|entiendo|hablas|español|inglés|trabajo|casa|comida|dinero|tiempo|ayuda|si|sí)\\b.*")) {
             return "es";
         }
 
@@ -130,12 +195,12 @@ public class DefaultTranslationService implements TranslationService {
 
         // German
         if (str.contains("ß") || str.contains("ä") || str.contains("ö") || str.contains("ü")
-                || lower.matches(".*\\b(hallo|danke|wie|geht|guten|morgen|abend|bitte|tschüss|nicht|schön|sehr|großartig)\\b.*")) {
+                || lower.matches(".*\\b(hallo|danke|wie|geht|guten|morgen|abend|bitte|tschüss|nicht|schön|schoen|sehr|großartig)\\b.*")) {
             return "de";
         }
 
         // Portuguese
-        if (str.contains("ã") || str.contains("õ") || lower.matches(".*\\b(olá|como|vai|obrigado|obrigada|bom dia|boa noite|tudo|bem|você|ótimo)\\b.*")) {
+        if (str.contains("ã") || str.contains("õ") || lower.matches(".*\\b(olá|ola|obrigado|obrigada|bom dia|boa noite|tudo|você|voce|ótimo)\\b.*")) {
             return "pt";
         }
 
@@ -150,11 +215,12 @@ public class DefaultTranslationService implements TranslationService {
         }
 
         // English keywords
-        if (lower.matches(".*\\b(hello|hi|hey|how|are|you|today|good|morning|night|thank|thanks|welcome|what|where|when|why|please|doing|great|fine|doing)\\b.*")) {
+        if (lower.matches(".*\\b(hello|hi|hey|how|are|you|the|is|am|was|were|have|has|today|good|morning|afternoon|evening|night|thank|thanks|welcome|what|where|when|why|who|please|doing|great|fine|want|need|going|can|will|would|with|from|this|that|they|we|my|your|our|help|call|send|work|home|food|time|money|sorry|okay)\\b.*")) {
             return "en";
         }
 
-        return "en";
+        // Return "auto" when uncertain so we never wrongly short-circuit translating foreign phrases into English
+        return "auto";
     }
 
     @Override
@@ -174,12 +240,13 @@ public class DefaultTranslationService implements TranslationService {
                 : normalizeLanguageCode(sourceLanguage);
 
         String trimmed = text.trim();
-        String detectedLang = "auto".equals(sourceCode) ? detectLanguage(trimmed) : sourceCode;
-
-        // If detected source language is already the same as the target language, no translation needed!
-        if (detectedLang.equalsIgnoreCase(targetCode) || ("ak".equalsIgnoreCase(detectedLang) && "ak".equalsIgnoreCase(targetCode))) {
-            return new TranslationResult(text, text, denormalizeLanguageCode(detectedLang), denormalizeLanguageCode(targetCode));
+        String cacheKey = sourceCode + "|" + targetCode + "|" + trimmed;
+        TranslationResult cached = translationCache.get(cacheKey);
+        if (cached != null) {
+            return cached;
         }
+
+        String detectedLang = "auto".equals(sourceCode) ? detectLanguage(trimmed) : sourceCode;
 
         // 1. Fast Dictionary Lookup
         String cleanKey = trimmed.toLowerCase(Locale.ROOT)
@@ -187,19 +254,30 @@ public class DefaultTranslationService implements TranslationService {
                 .replaceAll("^[¿¡]+", "")
                 .trim();
 
+        String denormTarget = denormalizeLanguageCode(targetCode);
         if (DICT.containsKey(trimmed.toLowerCase(Locale.ROOT))) {
             Map<String, String> m = DICT.get(trimmed.toLowerCase(Locale.ROOT));
-            String denormTarget = denormalizeLanguageCode(targetCode);
             if (m.containsKey(denormTarget)) {
-                return new TranslationResult(text, m.get(denormTarget), denormalizeLanguageCode(detectedLang), denormTarget);
+                TranslationResult dictRes = new TranslationResult(text, m.get(denormTarget), denormalizeLanguageCode(detectedLang), denormTarget);
+                translationCache.put(cacheKey, dictRes);
+                return dictRes;
             }
         }
         if (DICT.containsKey(cleanKey)) {
             Map<String, String> m = DICT.get(cleanKey);
-            String denormTarget = denormalizeLanguageCode(targetCode);
             if (m.containsKey(denormTarget)) {
-                return new TranslationResult(text, m.get(denormTarget), denormalizeLanguageCode(detectedLang), denormTarget);
+                TranslationResult dictRes = new TranslationResult(text, m.get(denormTarget), denormalizeLanguageCode(detectedLang), denormTarget);
+                translationCache.put(cacheKey, dictRes);
+                return dictRes;
             }
+        }
+
+        // Only skip remote translation when source language was explicitly confirmed (not "auto" fallback)
+        if (!"auto".equals(detectedLang) && (detectedLang.equalsIgnoreCase(targetCode)
+                || ("ak".equalsIgnoreCase(detectedLang) && "ak".equalsIgnoreCase(targetCode)))) {
+            TranslationResult sameRes = new TranslationResult(text, text, denormalizeLanguageCode(detectedLang), denormTarget);
+            translationCache.put(cacheKey, sameRes);
+            return sameRes;
         }
 
         // 2. Try Google Translate Public Engine
@@ -214,7 +292,7 @@ public class DefaultTranslationService implements TranslationService {
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(6))
+                    .timeout(Duration.ofSeconds(4))
                     .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
                     .GET()
                     .build();
@@ -250,12 +328,14 @@ public class DefaultTranslationService implements TranslationService {
 
                     String result = translatedBuilder.toString().trim();
                     if (!result.isEmpty()) {
-                        return new TranslationResult(
+                        TranslationResult googleRes = new TranslationResult(
                                 text,
                                 result,
                                 denormalizeLanguageCode(apiDetectedLang),
-                                denormalizeLanguageCode(targetCode)
+                                denormTarget
                         );
+                        translationCache.put(cacheKey, googleRes);
+                        return googleRes;
                     }
                 }
             }
@@ -263,37 +343,127 @@ public class DefaultTranslationService implements TranslationService {
             log.warn("Google Translate call failed: {}", e.getMessage());
         }
 
-        // 3. Try MyMemory Translation API Fallback
+        // 3. Try Google Chrome-Ext endpoint fallback
         try {
-            String myMemoryPair = ("auto".equals(sourceCode) ? detectedLang : sourceCode) + "|" + targetCode;
-            String mmUrl = "https://api.mymemory.translated.net/get?q=" +
-                    URLEncoder.encode(trimmed, StandardCharsets.UTF_8) +
-                    "&langpair=" + URLEncoder.encode(myMemoryPair, StandardCharsets.UTF_8);
-
-            HttpRequest mmReq = HttpRequest.newBuilder()
-                    .uri(URI.create(mmUrl))
-                    .timeout(Duration.ofSeconds(5))
+            String encodedQuery = URLEncoder.encode(trimmed, StandardCharsets.UTF_8);
+            String url2 = String.format(
+                    "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=%s&tl=%s&q=%s",
+                    sourceCode,
+                    targetCode,
+                    encodedQuery
+            );
+            HttpRequest req2 = HttpRequest.newBuilder()
+                    .uri(URI.create(url2))
+                    .timeout(Duration.ofSeconds(4))
                     .header("User-Agent", "Mozilla/5.0")
                     .GET()
                     .build();
+            HttpResponse<String> res2 = httpClient.send(req2, HttpResponse.BodyHandlers.ofString());
+            if (res2.statusCode() == 200) {
+                JsonNode root = objectMapper.readTree(res2.body());
+                String translated = null;
+                String detectedApi = detectedLang;
+                if (root.isArray() && root.size() > 0) {
+                    JsonNode first = root.get(0);
+                    if (first.isArray() && first.size() > 0) {
+                        translated = first.get(0).asText("");
+                        if (first.size() > 1 && !first.get(1).asText("").isBlank()) {
+                            detectedApi = first.get(1).asText();
+                        }
+                    } else if (first.isTextual()) {
+                        translated = first.asText("");
+                    }
+                }
+                if (translated != null && !translated.isBlank()) {
+                    TranslationResult gRes2 = new TranslationResult(
+                            text,
+                            translated.trim(),
+                            denormalizeLanguageCode("auto".equals(sourceCode) ? detectedApi : sourceCode),
+                            denormTarget
+                    );
+                    translationCache.put(cacheKey, gRes2);
+                    return gRes2;
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Google dict-chrome fallback failed: {}", e.getMessage());
+        }
 
-            HttpResponse<String> mmRes = httpClient.send(mmReq, HttpResponse.BodyHandlers.ofString());
-            if (mmRes.statusCode() == 200) {
-                JsonNode root = objectMapper.readTree(mmRes.body());
-                if (root.has("responseData") && root.get("responseData").has("translatedText")) {
-                    String mmResult = root.get("responseData").get("translatedText").asText();
-                    if (mmResult != null && !mmResult.isBlank() && !mmResult.startsWith("MYMEMORY WARNING")) {
-                        return new TranslationResult(
-                                text,
-                                mmResult,
-                                denormalizeLanguageCode(detectedLang),
-                                denormalizeLanguageCode(targetCode)
-                        );
+        // 4. Try MyMemory Translation API Fallback (never pass identical source==target when auto)
+        try {
+            String mmSource = sourceCode;
+            if ("auto".equals(mmSource)) {
+                if (!"auto".equals(detectedLang) && !detectedLang.equalsIgnoreCase(targetCode)) {
+                    mmSource = detectedLang;
+                } else {
+                    mmSource = "en".equalsIgnoreCase(targetCode) ? "es" : "en";
+                }
+            }
+            String myMemoryPair = mmSource + "|" + targetCode;
+            if (!mmSource.equalsIgnoreCase(targetCode)) {
+                String mmUrl = "https://api.mymemory.translated.net/get?q=" +
+                        URLEncoder.encode(trimmed, StandardCharsets.UTF_8) +
+                        "&langpair=" + URLEncoder.encode(myMemoryPair, StandardCharsets.UTF_8);
+
+                HttpRequest mmReq = HttpRequest.newBuilder()
+                        .uri(URI.create(mmUrl))
+                        .timeout(Duration.ofSeconds(4))
+                        .header("User-Agent", "Mozilla/5.0")
+                        .GET()
+                        .build();
+
+                HttpResponse<String> mmRes = httpClient.send(mmReq, HttpResponse.BodyHandlers.ofString());
+                if (mmRes.statusCode() == 200) {
+                    JsonNode root = objectMapper.readTree(mmRes.body());
+                    if (root.has("responseData") && root.get("responseData").has("translatedText")) {
+                        String mmResult = root.get("responseData").get("translatedText").asText();
+                        if (mmResult != null && !mmResult.isBlank()
+                                && !mmResult.startsWith("MYMEMORY WARNING")
+                                && !mmResult.trim().equalsIgnoreCase(trimmed)) {
+                            TranslationResult mmTranslation = new TranslationResult(
+                                    text,
+                                    mmResult,
+                                    denormalizeLanguageCode(mmSource),
+                                    denormTarget
+                            );
+                            translationCache.put(cacheKey, mmTranslation);
+                            return mmTranslation;
+                        }
                     }
                 }
             }
         } catch (Exception e) {
             log.warn("MyMemory fallback call failed: {}", e.getMessage());
+        }
+
+        // 5. Try Lingva Translate API Fallback
+        try {
+            String lingvaSource = "auto".equals(sourceCode) ? detectedLang : sourceCode;
+            String encodedPath = URLEncoder.encode(trimmed, StandardCharsets.UTF_8).replace("+", "%20");
+            String lingvaUrl = String.format("https://lingva.ml/api/v1/%s/%s/%s", lingvaSource, targetCode, encodedPath);
+            HttpRequest lReq = HttpRequest.newBuilder()
+                    .uri(URI.create(lingvaUrl))
+                    .timeout(Duration.ofSeconds(4))
+                    .header("User-Agent", "Mozilla/5.0")
+                    .GET()
+                    .build();
+            HttpResponse<String> lRes = httpClient.send(lReq, HttpResponse.BodyHandlers.ofString());
+            if (lRes.statusCode() == 200) {
+                JsonNode root = objectMapper.readTree(lRes.body());
+                String lTranslated = root.path("translation").asText("");
+                if (!lTranslated.isBlank()) {
+                    TranslationResult lResult = new TranslationResult(
+                            text,
+                            lTranslated.trim(),
+                            denormalizeLanguageCode(lingvaSource),
+                            denormTarget
+                    );
+                    translationCache.put(cacheKey, lResult);
+                    return lResult;
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Lingva fallback call failed: {}", e.getMessage());
         }
 
         // 4. Safe fallback: return original text with accurate language pair

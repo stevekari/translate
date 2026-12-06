@@ -2,16 +2,17 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { getPosts, createPost, toggleLikePost, getPostComments, addComment, toggleLikeComment, deletePost } from '../api/postApi';
-import { startConversation, quickTranslate, getMyConversations, deleteConversationWithUser } from '../api/conversationApi';
+import { startConversation, quickTranslate, getMyConversations, deleteConversationWithUser, sendMessageRest } from '../api/conversationApi';
 import { blockUser, unblockUser } from '../api/userApi';
 import { uploadMedia } from '../api/mediaApi';
 import { resolveBackendUrl } from '../utils/apiBaseUrl';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
-import { getUserActivitySummary } from '../utils/timeAgo';
+import { getUserActivitySummary, useRelativeTimeTick } from '../utils/timeAgo';
 import { useLanguage } from '../contexts/LanguageContext';
 import GioCameraModal from '../components/GioCameraModal';
 import MediaLightbox from '../components/MediaLightbox';
 import FriendContextMenu from '../components/FriendContextMenu';
+import UserProfileModal from '../components/UserProfileModal';
 import WhatsAppDeleteModal from '../components/WhatsAppDeleteModal';
 import LiveScoresModal from '../components/LiveScoresModal';
 import HomeNewsFeed from '../components/HomeNewsFeed';
@@ -19,7 +20,7 @@ import LanguagePickerModal from '../components/LanguagePickerModal';
 import StoriesReelsTray from '../components/StoriesReelsTray';
 import CreateReelModal from '../components/CreateReelModal';
 import InstagramReelsViewer from '../components/InstagramReelsViewer';
-import { getActiveReels, fetchRealReels, saveNewReel, toggleLikeReel, getWatchedReelIds } from '../utils/reelsData';
+import { getActiveReels, fetchRealReels, saveNewReel, toggleLikeReel, getWatchedReelIds, getFavoriteReels, toggleFavoriteReel, isReelPost } from '../utils/reelsData';
 import { getLiveNews, FALLBACK_NEWS } from '../api/newsApi';
 import { WORLD_LANGUAGES, getLanguageInfo } from '../utils/languages';
 import { useWeather } from '../contexts/WeatherContext';
@@ -27,6 +28,7 @@ import { isFriendDeleted, markFriendAsDeleted, unmarkFriendDeleted } from '../ut
 import '../styles/community.css';
 
 export default function CommunityHome({ user }) {
+  useRelativeTimeTick(30000);
   const navigate = useNavigate();
   const { language: currentLang, languageOptions, t } = useLanguage();
   const { weather, formatTemp, openWeatherModal, tWeather } = useWeather();
@@ -42,9 +44,20 @@ export default function CommunityHome({ user }) {
 
   // Instagram / Facebook 5-Hour Reels & Status State
   const [reels, setReels] = useState(() => getActiveReels());
+  const [favoriteReels, setFavoriteReels] = useState(() => getFavoriteReels());
   const [watchedReelIds, setWatchedReelIds] = useState(() => getWatchedReelIds());
   const [isCreateReelOpen, setIsCreateReelOpen] = useState(false);
   const [activeReelIndex, setActiveReelIndex] = useState(null);
+  const [reelCollectionMode, setReelCollectionMode] = useState('all');
+
+  // X / Facebook / IG Like Details & Share Sheet State
+  const [likersModalPost, setLikersModalPost] = useState(null);
+  const [shareModalPost, setShareModalPost] = useState(null);
+  const [shareFriendSearch, setShareFriendSearch] = useState('');
+  const [sentShareIds, setSentShareIds] = useState({});
+  const [sharingPostToWall, setSharingPostToWall] = useState(false);
+  const [socialToast, setSocialToast] = useState('');
+  const [heartBurstPostId, setHeartBurstPostId] = useState(null);
 
   // Welcome Banner: Appears ONCE upon login for 30s, then NEVER appears again
   const [showWelcomeBanner, setShowWelcomeBanner] = useState(() => {
@@ -111,22 +124,105 @@ export default function CommunityHome({ user }) {
   const [translations, setTranslations] = useState({});
   const [translatingPostId, setTranslatingPostId] = useState(null);
 
-  const targetLangCode = user?.preferredLanguage || currentLang || 'en';
+  const targetLangCode = String(user?.preferredLanguage || currentLang || 'en').toLowerCase();
   const [newsTargetLang, setNewsTargetLang] = useState(() => {
     const saved = localStorage.getItem('gio_news_target_lang');
     if (saved && WORLD_LANGUAGES.some((language) => language.code === saved.toLowerCase())) return saved.toLowerCase();
-    return String(user?.preferredLanguage || currentLang || 'en').toLowerCase();
+    return targetLangCode;
   });
   const [showInlineNewsLanguagePicker, setShowInlineNewsLanguagePicker] = useState(false);
   const [inlineNewsTranslations, setInlineNewsTranslations] = useState({});
   const [translatingNewsId, setTranslatingNewsId] = useState(null);
   const inlineNewsLanguage = getLanguageInfo(newsTargetLang);
 
+  // Sync post composer, news target language, and re-translate visible posts immediately on language change
   useEffect(() => {
-    if (!localStorage.getItem('gio_news_target_lang')) {
-      setNewsTargetLang(String(user?.preferredLanguage || currentLang || 'en').toLowerCase());
+    setPostLanguage(targetLangCode);
+    setNewsTargetLang(targetLangCode);
+
+    const openPostIds = Object.keys(translations).filter((id) => {
+      const tr = translations[id];
+      return tr?.isShowing && String(tr.targetLang || '').toLowerCase() !== targetLangCode;
+    });
+    if (openPostIds.length > 0) {
+      Promise.all(
+        openPostIds.map(async (id) => {
+          const matchedPost = posts.find((p) => String(p.id) === String(id));
+          if (!matchedPost?.content) return null;
+          try {
+            const res = await quickTranslate(matchedPost.content, targetLangCode);
+            if (res?.translatedText) {
+              return [
+                id,
+                {
+                  translatedText: res.translatedText,
+                  sourceLang: res.sourceLanguage || matchedPost.language || 'auto',
+                  targetLang: res.targetLanguage || targetLangCode,
+                  isShowing: true,
+                },
+              ];
+            }
+          } catch {}
+          return null;
+        })
+      ).then((results) => {
+        const entries = results.filter(Boolean);
+        if (entries.length > 0) {
+          setTranslations((prev) => {
+            const next = { ...prev };
+            entries.forEach(([id, data]) => {
+              next[id] = data;
+            });
+            return next;
+          });
+        }
+      });
     }
-  }, [user?.preferredLanguage, currentLang]);
+  }, [targetLangCode]);
+
+  useEffect(() => {
+    const openNewsIds = Object.keys(inlineNewsTranslations).filter((id) => {
+      const tr = inlineNewsTranslations[id];
+      return tr?.isShowing && String(tr.targetLang || '').toLowerCase() !== newsTargetLang;
+    });
+    if (openNewsIds.length > 0) {
+      const separator = ' ||| ';
+      Promise.all(
+        openNewsIds.map(async (id) => {
+          const article = (liveNews || []).find((a) => String(a.id) === String(id));
+          if (!article) return null;
+          try {
+            const result = await quickTranslate(`${article.title}${separator}${article.summary || ''}`, newsTargetLang);
+            if (result?.translatedText) {
+              const parts = result.translatedText.split(separator);
+              return [
+                id,
+                {
+                  title: parts[0]?.trim() || article.title,
+                  summary: parts.slice(1).join(separator).trim(),
+                  sourceLang: result.sourceLanguage || 'auto',
+                  targetLang: result.targetLanguage || newsTargetLang,
+                  isShowing: true,
+                },
+              ];
+            }
+          } catch {}
+          return null;
+        })
+      ).then((results) => {
+        const entries = results.filter(Boolean);
+        if (entries.length > 0) {
+          setInlineNewsTranslations((prev) => {
+            const next = { ...prev };
+            entries.forEach(([id, data]) => {
+              next[id] = data;
+            });
+            return next;
+          });
+        }
+      });
+    }
+  }, [newsTargetLang]);
 
   const handleTranslateNews = async (article) => {
     const existing = inlineNewsTranslations[article.id];
@@ -235,8 +331,9 @@ export default function CommunityHome({ user }) {
     setReels(realData);
   }, [friendsList, posts, user]);
 
-  // Right-click context menu for sidebar friends
+  // Right-click context menu & Friend Profile Modal
   const [friendContextMenu, setFriendContextMenu] = useState({ visible: false, x: 0, y: 0, friend: null });
+  const [selectedProfileUser, setSelectedProfileUser] = useState(null);
 
   const handleFriendContextMenu = (e, targetFriend) => {
     e.preventDefault();
@@ -419,6 +516,40 @@ export default function CommunityHome({ user }) {
     fetchPosts();
   }, []);
 
+  useEffect(() => {
+    const handlePostsUpdated = (event) => {
+      const created = event?.detail;
+      if (created?.id) {
+        setPosts((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
+      } else {
+        fetchPosts();
+      }
+    };
+    window.addEventListener('giochat-posts-updated', handlePostsUpdated);
+    return () => window.removeEventListener('giochat-posts-updated', handlePostsUpdated);
+  }, []);
+
+  useEffect(() => {
+    const handleLiveNotif = (event) => {
+      const notif = event?.detail;
+      if (!notif) return;
+      if (notif.type === 'POST_LIKE' || notif.type === 'POST_COMMENT') {
+        fetchPosts();
+        if (notif.type === 'POST_LIKE' && notif.senderName) {
+          setSocialToast(`❤️ ${notif.senderName} liked your post!`);
+        }
+      }
+    };
+    window.addEventListener('giochat-notification', handleLiveNotif);
+    return () => window.removeEventListener('giochat-notification', handleLiveNotif);
+  }, []);
+
+  useEffect(() => {
+    if (!socialToast) return undefined;
+    const tId = window.setTimeout(() => setSocialToast(''), 3400);
+    return () => window.clearTimeout(tId);
+  }, [socialToast]);
+
   // Handle Image File Upload from composer
   const handleImageFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -488,18 +619,116 @@ export default function CommunityHome({ user }) {
     }
   };
 
+  const resolvePostLikers = (post) => {
+    const myId = user?.userId || user?.id;
+    if (Array.isArray(post?.likedUsers) && post.likedUsers.length > 0) {
+      return post.likedUsers.map((u) => ({
+        ...u,
+        displayName: u.displayName || u.username || 'Friend',
+        isMe: myId != null && String(u.id) === String(myId),
+      }));
+    }
+    const ids = Array.isArray(post?.likedUserIds) ? post.likedUserIds : [];
+    if (ids.length === 0) return [];
+    const lookup = new Map();
+    if (myId != null) {
+      lookup.set(String(myId), {
+        id: myId,
+        username: user.username,
+        displayName: user.displayName || user.username || 'You',
+        avatarUrl: user.avatarUrl || null,
+        isMe: true,
+      });
+    }
+    friendsList.forEach((f) => {
+      const fId = f?.id || f?.userId;
+      if (fId != null) {
+        lookup.set(String(fId), {
+          id: fId,
+          username: f.username,
+          displayName: f.displayName || f.username || 'Friend',
+          avatarUrl: f.avatarUrl || null,
+          isMe: false,
+        });
+      }
+    });
+    return ids.map((id) => lookup.get(String(id))).filter(Boolean);
+  };
+
+  const formatPostLikedSummary = (post) => {
+    const likers = resolvePostLikers(post);
+    const total = Math.max(post?.likeCount || 0, likers.length);
+    if (total === 0) return '';
+    if (likers.length === 0) {
+      return post?.likedByMe
+        ? total === 1
+          ? 'Liked by You'
+          : `Liked by You & ${total - 1} ${total - 1 === 1 ? 'other' : 'others'}`
+        : `${total} ${total === 1 ? 'person liked this' : 'people liked this'}`;
+    }
+    const myId = user?.userId || user?.id;
+    const ordered = [...likers].sort((a, b) => (a.isMe || String(a.id) === String(myId) ? -1 : 1));
+    const first = ordered[0];
+    const firstName = first.isMe ? 'You' : first.displayName || `@${first.username}`;
+    if (total === 1) return `Liked by ${firstName}`;
+    if (ordered.length >= 2 && total === 2) {
+      const second = ordered[1];
+      const secondName = second.isMe ? 'You' : second.displayName || `@${second.username}`;
+      return `Liked by ${firstName} and ${secondName}`;
+    }
+    const rest = total - 1;
+    return `Liked by ${firstName} & ${rest} ${rest === 1 ? 'other' : 'others'}`;
+  };
+
+  const triggerHeartBurst = (postId) => {
+    setHeartBurstPostId(postId);
+    window.setTimeout(() => {
+      setHeartBurstPostId((prev) => (prev === postId ? null : prev));
+    }, 850);
+  };
+
   // Toggle Like
   const handleToggleLike = async (postId) => {
+    const myId = user?.userId || user?.id;
+    const mySummary = myId != null
+      ? {
+          id: myId,
+          username: user.username,
+          displayName: user.displayName || user.username || 'You',
+          avatarUrl: user.avatarUrl || null,
+        }
+      : null;
+
+    const targetPost = posts.find((p) => String(p.id) === String(postId));
+    const willLikeNow = targetPost ? !targetPost.likedByMe : true;
+    if (willLikeNow) {
+      triggerHeartBurst(postId);
+    }
+
     try {
-      // Optimistic update
+      // Optimistic update (count + likedUsers social list)
       setPosts((prev) =>
         prev.map((p) => {
           if (p.id === postId) {
             const willLike = !p.likedByMe;
+            const prevUsers = Array.isArray(p.likedUsers) ? p.likedUsers : [];
+            const prevIds = Array.isArray(p.likedUserIds) ? p.likedUserIds : [];
+            const nextUsers = mySummary
+              ? willLike
+                ? [mySummary, ...prevUsers.filter((u) => String(u.id) !== String(myId))]
+                : prevUsers.filter((u) => String(u.id) !== String(myId))
+              : prevUsers;
+            const nextIds = myId != null
+              ? willLike
+                ? Array.from(new Set([...prevIds, myId]))
+                : prevIds.filter((id) => String(id) !== String(myId))
+              : prevIds;
             return {
               ...p,
               likedByMe: willLike,
               likeCount: willLike ? p.likeCount + 1 : Math.max(0, p.likeCount - 1),
+              likedUsers: nextUsers,
+              likedUserIds: nextIds,
             };
           }
           return p;
@@ -510,6 +739,61 @@ export default function CommunityHome({ user }) {
     } catch (err) {
       console.error('Error toggling like:', err);
       fetchPosts(); // Rollback
+    }
+  };
+
+  const handleRepostToMyWall = async (targetPost) => {
+    if (!targetPost || sharingPostToWall) return;
+    try {
+      setSharingPostToWall(true);
+      const authorLabel =
+        targetPost.displayName && targetPost.displayName !== targetPost.username
+          ? `${targetPost.displayName} (@${targetPost.username})`
+          : `@${targetPost.username || 'friend'}`;
+      const bodyText = (targetPost.content || '').trim();
+      const sharedContent = bodyText
+        ? `🔁 Reposted from ${authorLabel}:\n\n${bodyText}`
+        : `🔁 Reposted a ${targetPost.mediaType === 'video' ? 'video' : 'photo'} from ${authorLabel}`;
+
+      const created = await createPost({
+        content: sharedContent,
+        mediaUrl: targetPost.mediaUrl || null,
+        mediaType: targetPost.mediaType || (targetPost.mediaUrl ? 'image' : 'text'),
+        language: targetPost.language || postLanguage || 'en',
+      });
+      setPosts((prev) => [created, ...prev]);
+      setShareModalPost(null);
+      setSocialToast('🔁 Reposted to your wall!');
+    } catch (err) {
+      console.error('Failed to repost to wall:', err);
+      setSocialToast('Could not repost right now. Please try again.');
+    } finally {
+      setSharingPostToWall(false);
+    }
+  };
+
+  const handleSendPostToFriend = async (friend, targetPost) => {
+    if (!friend || !targetPost) return;
+    const friendId = friend.id || friend.userId;
+    if (!friendId) return;
+    try {
+      let convId = friend.conversationId;
+      if (!convId) {
+        const conv = await startConversation(friendId);
+        convId = conv?.conversationId || conv?.id;
+      }
+      if (!convId) return;
+      const authorTag = `@${targetPost.username || targetPost.displayName || 'friend'}`;
+      const textSnippet = (targetPost.content || '').slice(0, 140);
+      const mediaNote = targetPost.mediaUrl ? `\n${resolveBackendUrl(targetPost.mediaUrl)}` : '';
+      await sendMessageRest(
+        convId,
+        `📲 Shared a post from ${authorTag}: ${textSnippet ? `"${textSnippet}"` : ''}${mediaNote}`
+      );
+      setSentShareIds((prev) => ({ ...prev, [`${targetPost.id}:${friendId}`]: true }));
+      setSocialToast(`Sent post to ${friend.displayName || friend.username}!`);
+    } catch (err) {
+      console.error('Failed sending post to friend:', err);
     }
   };
 
@@ -659,8 +943,9 @@ export default function CommunityHome({ user }) {
   const handleTranslatePost = async (post) => {
     const postId = post.id;
     const existing = translations[postId];
+    const desiredTarget = String(targetLangCode || 'en').toLowerCase();
 
-    if (existing) {
+    if (existing && String(existing.targetLang || '').toLowerCase() === desiredTarget) {
       setTranslations((prev) => ({
         ...prev,
         [postId]: { ...existing, isShowing: !existing.isShowing },
@@ -670,15 +955,14 @@ export default function CommunityHome({ user }) {
 
     try {
       setTranslatingPostId(postId);
-      const targetLang = user?.preferredLanguage || currentLang || 'en';
-      const res = await quickTranslate(post.content, targetLang);
+      const res = await quickTranslate(post.content, desiredTarget);
       if (res && res.translatedText) {
         setTranslations((prev) => ({
           ...prev,
           [postId]: {
             translatedText: res.translatedText,
             sourceLang: res.sourceLanguage || post.language || 'auto',
-            targetLang: res.targetLanguage || targetLang,
+            targetLang: res.targetLanguage || desiredTarget,
             isShowing: true,
           },
         }));
@@ -821,10 +1105,14 @@ export default function CommunityHome({ user }) {
 
   const currentUserId = user?.userId || user?.id;
 
+  const regularPosts = useMemo(() => {
+    return posts.filter((p) => !isReelPost(p));
+  }, [posts]);
+
   const myPosts = useMemo(() => {
     if (!currentUserId) return [];
-    return posts.filter((p) => String(p.userId) === String(currentUserId));
-  }, [posts, currentUserId]);
+    return regularPosts.filter((p) => String(p.userId) === String(currentUserId));
+  }, [regularPosts, currentUserId]);
 
   const myPhotosCount = useMemo(() => {
     return myPosts.filter((p) => p.mediaType === 'image').length;
@@ -863,13 +1151,13 @@ export default function CommunityHome({ user }) {
       return myPosts;
     }
     if (filter === 'video') {
-      return posts.filter((p) => p.mediaType === 'video' || p.mediaType === 'polo');
+      return regularPosts.filter((p) => p.mediaType === 'video' || p.mediaType === 'polo');
     }
     if (filter === 'image') {
-      return posts.filter((p) => p.mediaType === 'image');
+      return regularPosts.filter((p) => p.mediaType === 'image');
     }
-    return posts;
-  }, [posts, filter, myPosts]);
+    return regularPosts;
+  }, [regularPosts, filter, myPosts]);
 
   // Facebook-Style Blended Chronological Feed Timeline (Posts + Live Breaking News)
   const feedTimeline = useMemo(() => {
@@ -882,7 +1170,7 @@ export default function CommunityHome({ user }) {
       }));
     }
     if (filter === 'video') {
-      return posts
+      return regularPosts
         .filter((p) => p.mediaType === 'video' || p.mediaType === 'polo')
         .map((p) => ({
           type: 'post',
@@ -892,7 +1180,7 @@ export default function CommunityHome({ user }) {
         }));
     }
     if (filter === 'image') {
-      return posts
+      return regularPosts
         .filter((p) => p.mediaType === 'image')
         .map((p) => ({
           type: 'post',
@@ -902,7 +1190,7 @@ export default function CommunityHome({ user }) {
         }));
     }
     // 'all' and 'general': blend community posts and live breaking news chronologically!
-    const postItems = posts.map((p) => ({
+    const postItems = regularPosts.map((p) => ({
       type: 'post',
       post: p,
       timestamp: getPostTimestamp(p),
@@ -916,14 +1204,14 @@ export default function CommunityHome({ user }) {
     }));
 
     return [...postItems, ...newsItems].sort((a, b) => b.timestamp - a.timestamp);
-  }, [posts, liveNews, filter, myPosts]);
+  }, [regularPosts, liveNews, filter, myPosts]);
 
   return (
     <div className="community-home-wrapper">
       {/* =========================================================================
-          LEFT SIDEBAR: Profile, Friends List & Quick Contacts
+          LEFT SIDEBAR: X-Style Navigation, Shortcuts & Weather
           ========================================================================= */}
-      <aside className="community-sidebar-left">
+      {filter !== 'wall' && <aside className="community-sidebar-left x-left-rail">
         {/* User Mini Profile Card */}
         {user && (
           <div
@@ -954,152 +1242,41 @@ export default function CommunityHome({ user }) {
           </div>
         )}
 
-        {/* Friends & Contacts List */}
-        <div className="sidebar-card friends-sidebar-card">
-          <div className="sidebar-header">
-            <div className="sidebar-title-row">
-              <i className="fa-solid fa-user-group sidebar-icon"></i>
-              <h3>Friends & Contacts</h3>
-            </div>
-            <div className="sidebar-header-actions">
-              <button
-                type="button"
-                className="sidebar-clean-badge-btn"
-                onClick={() => navigate('/settings?tab=users')}
-                title="Clean & manage inactive users"
-              >
-                <i className="fa-solid fa-broom"></i> Clean
-              </button>
-              <span className="sidebar-count-badge">
-                {filteredFriends.length}
-              </span>
-            </div>
-          </div>
-
-          {/* Friends Search Input */}
-          <div className="sidebar-search-box">
-            <i className="fa-solid fa-magnifying-glass search-mini-icon"></i>
-            <input
-              type="text"
-              placeholder="Search contacts..."
-              value={friendSearch}
-              onChange={(e) => setFriendSearch(e.target.value)}
-              className="sidebar-search-input"
-            />
-            {friendSearch && (
-              <button
-                type="button"
-                className="search-clear-btn"
-                onClick={() => setFriendSearch('')}
-                title="Clear search"
-              >
-                <i className="fa-solid fa-xmark"></i>
-              </button>
-            )}
-          </div>
-
-          {/* Friends List Container */}
-          <div className="sidebar-friends-list">
-            {friendsLoading ? (
-              <div className="sidebar-loading">
-                <i className="fa-solid fa-spinner fa-spin"></i>
-                <span>Loading contacts...</span>
-              </div>
-            ) : filteredFriends.length === 0 ? (
-              <div className="sidebar-empty">
-                <i className="fa-solid fa-user-xmark"></i>
-                <p>No contacts found</p>
-              </div>
-            ) : (
-              filteredFriends.map((friend) => {
-                const isOnline = onlineIds.includes(friend.id);
-                const friendLastSeen = userStatuses[friend.id]?.lastSeen || friend.lastSeen;
-                const activity = getUserActivitySummary(isOnline, friendLastSeen, userStatuses[friend.id]?.status);
-                const status = userStatuses[friend.id]?.status || (isOnline ? 'online' : 'offline');
-                return (
-                  <div
-                    key={friend.id}
-                    className="sidebar-friend-item"
-                    onClick={() => handleOpenChat(friend)}
-                    onContextMenu={(e) => handleFriendContextMenu(e, friend)}
-                    title={`Click to chat with ${friend.displayName || friend.username} • Right-click to delete • ${activity.statusText}`}
-                  >
-                    <div className="friend-avatar-wrap">
-                      <img
-                        src={resolveAvatarUrl(friend.avatarUrl, friend.displayName || friend.username)}
-                        alt={friend.displayName || friend.username}
-                        className="friend-avatar"
-                        onError={(e) => handleAvatarError(e, friend.displayName || friend.username)}
-                      />
-                      <span className={`friend-status-dot ${status}`} />
-                    </div>
-                    <div className="friend-info">
-                      <span className="friend-name">
-                        {friend.displayName && friend.displayName.trim().toLowerCase() !== friend.username.trim().toLowerCase()
-                          ? friend.displayName
-                          : `@${friend.username}`}
-                      </span>
-                      <span className={`friend-status-label ${activity.badgeClass}`} title={activity.statusText}>
-                        {activity.label}
-                      </span>
-                    </div>
-                    <div className="friend-actions-group">
-                      <button
-                        type="button"
-                        className="friend-chat-icon-btn"
-                        title="Send message"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenChat(friend);
-                        }}
-                      >
-                        <i className="fa-solid fa-comment-dots"></i>
-                      </button>
-                      <button
-                        type="button"
-                        className="friend-delete-icon-btn"
-                        title={`Delete / clean @${friend.username}`}
-                        onClick={(e) => handleDeleteFriendEasy(friend, e)}
-                      >
-                        <i className="fa-solid fa-trash-can"></i>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="sidebar-footer-link">
+        {/* X-Style Navigation & Shortcuts */}
+        <div className="sidebar-card shortcuts-card x-nav-card">
+          <h4 className="shortcuts-title">Explore</h4>
+          <div className="shortcuts-list x-nav-list">
             <button
               type="button"
-              onClick={() => navigate('/friends')}
-              className="sidebar-see-all-btn"
+              className={`shortcut-btn ${filter === 'general' || filter === 'all' ? 'x-nav-active' : ''}`}
+              onClick={() => setFilter('general')}
             >
-              <i className="fa-solid fa-users"></i> See All Friends ({friendsList.length})
+              <i className="fa-solid fa-house shortcut-icon" style={{ color: '#1d9bf0' }}></i>
+              <span>Home Timeline</span>
             </button>
-          </div>
-        </div>
-
-        {/* Shortcuts */}
-        <div className="sidebar-card shortcuts-card">
-          <h4 className="shortcuts-title">Shortcuts</h4>
-          <div className="shortcuts-list">
+            <button
+              type="button"
+              className={`shortcut-btn ${filter === 'wall' ? 'x-nav-active' : ''}`}
+              onClick={() => setFilter('wall')}
+            >
+              <i className="fa-regular fa-user shortcut-icon" style={{ color: '#f59e0b' }}></i>
+              <span>My Profile &amp; Wall</span>
+            </button>
             <button type="button" className="shortcut-btn" onClick={() => navigate('/friends')}>
-              <i className="fa-solid fa-comments shortcut-icon" style={{ color: '#1877f2' }}></i>
-              <span>Direct Messages</span>
+              <i className="fa-solid fa-envelope shortcut-icon" style={{ color: '#1d9bf0' }}></i>
+              <span>Messages &amp; Friends</span>
             </button>
             <button type="button" className="shortcut-btn" onClick={() => navigate('/calls')}>
               <i className="fa-solid fa-video shortcut-icon" style={{ color: '#10b981' }}></i>
-              <span>Audio & Video Calls</span>
+              <span>Audio &amp; Video Calls</span>
             </button>
             <button type="button" className="shortcut-btn" onClick={() => setIsGioVideoOpen(true)}>
               <i className="fa-solid fa-camera-rotate shortcut-icon" style={{ color: '#f59e0b' }}></i>
               <span>Gio Video Note</span>
             </button>
             <button type="button" className="shortcut-btn" onClick={() => navigate('/settings')}>
-              <i className="fa-solid fa-earth-americas shortcut-icon" style={{ color: '#8b5cf6' }}></i>
-              <span>GioTranslate Settings</span>
+              <i className="fa-solid fa-gear shortcut-icon" style={{ color: '#8b5cf6' }}></i>
+              <span>Settings &amp; Languages</span>
             </button>
           </div>
 
@@ -1191,7 +1368,7 @@ export default function CommunityHome({ user }) {
             </div>
           )}
         </div>
-      </aside>
+      </aside>}
 
       {/* =========================================================================
           CENTER COLUMN: Main Community Feed
@@ -1221,10 +1398,24 @@ export default function CommunityHome({ user }) {
         <StoriesReelsTray
           user={user}
           reels={reels}
+          favoriteReels={favoriteReels}
           watchedReelIds={watchedReelIds}
           onOpenCreate={() => setIsCreateReelOpen(true)}
-          onSelectReel={(idx) => setActiveReelIndex(idx)}
+          onSelectReel={(idx) => {
+            setReelCollectionMode('all');
+            setActiveReelIndex(idx);
+          }}
+          onOpenFavorites={(idx = 0) => {
+            setReelCollectionMode('favorites');
+            setActiveReelIndex(idx);
+          }}
         />
+
+        {socialToast && (
+          <div className="community-social-toast" role="status">
+            <span>{socialToast}</span>
+          </div>
+        )}
 
         {/* Welcome Greeting: Appears ONCE on login, auto-hides in 30s, and NEVER appears again */}
         {showWelcomeBanner && (
@@ -1534,7 +1725,7 @@ export default function CommunityHome({ user }) {
           onClick={() => setFilter('all')}
         >
           <i className="fa-solid fa-globe"></i>
-          <span>All Feed ({posts.length})</span>
+          <span>All Feed ({regularPosts.length})</span>
         </button>
 
         <button
@@ -1553,6 +1744,16 @@ export default function CommunityHome({ user }) {
         >
           <i className="fa-solid fa-image"></i>
           <span>Photos</span>
+        </button>
+
+        <button
+          type="button"
+          className={`filter-tab mobile-only-friends-tab ${filter === 'friends' ? 'active' : ''}`}
+          onClick={() => setFilter('friends')}
+          title="See all your friends"
+        >
+          <i className="fa-solid fa-user-group"></i>
+          <span>Friends ({friendsList.length})</span>
         </button>
 
         <button
@@ -1671,6 +1872,72 @@ export default function CommunityHome({ user }) {
               <div className="community-loading-state">
                 <i className="fa-solid fa-circle-notch fa-spin"></i>
                 <p>Loading global community posts...</p>
+              </div>
+            ) : filter === 'friends' ? (
+              <div className="mobile-friends-feed-card">
+                <div className="sidebar-header">
+                  <div className="sidebar-title-row">
+                    <i className="fa-solid fa-user-group sidebar-icon"></i>
+                    <h3>All Friends ({filteredFriends.length})</h3>
+                  </div>
+                </div>
+                <div className="sidebar-search-box" style={{ marginBottom: '10px' }}>
+                  <i className="fa-solid fa-magnifying-glass search-mini-icon"></i>
+                  <input
+                    type="text"
+                    placeholder="Search friends..."
+                    value={friendSearch}
+                    onChange={(e) => setFriendSearch(e.target.value)}
+                    className="sidebar-search-input"
+                  />
+                </div>
+                {filteredFriends.length === 0 ? (
+                  <p className="social-modal-empty">No friends found.</p>
+                ) : (
+                  <div className="mobile-friends-feed-list">
+                    {filteredFriends.map((friend) => {
+                      const isOnline = onlineIds.includes(friend.id);
+                      const friendLastSeen = userStatuses[friend.id]?.lastSeen || friend.lastSeen;
+                      const activity = getUserActivitySummary(isOnline, friendLastSeen, userStatuses[friend.id]?.status);
+                      const status = userStatuses[friend.id]?.status || (isOnline ? 'online' : 'offline');
+                      return (
+                        <div
+                          key={friend.id}
+                          className="sidebar-friend-item x-right-friend-row"
+                          onClick={() => setSelectedProfileUser(friend)}
+                        >
+                          <div className="friend-avatar-wrap">
+                            <img
+                              src={resolveAvatarUrl(friend.avatarUrl, friend.displayName || friend.username)}
+                              alt={friend.displayName || friend.username}
+                              className="friend-avatar"
+                              onError={(e) => handleAvatarError(e, friend.displayName || friend.username)}
+                            />
+                            <span className={`friend-status-dot ${status}`} />
+                          </div>
+                          <div className="friend-info">
+                            <span className="friend-name">{friend.displayName || `@${friend.username}`}</span>
+                            <span className="x-right-friend-handle">@{friend.username}</span>
+                            <span className={`friend-status-label ${activity.badgeClass}`}>
+                              {activity.label}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="x-right-msg-pill"
+                            title={`Message @${friend.username}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenChat(friend);
+                            }}
+                          >
+                            <i className="fa-solid fa-paper-plane"></i>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             ) : filter === 'wall' && myPosts.length === 0 ? (
               <div className="my-wall-empty-state">
@@ -1818,8 +2085,8 @@ export default function CommunityHome({ user }) {
                 <header className="post-card-header">
                   <div
                     className="post-author-info"
-                    onClick={() => handleStartChatWithUser({ id: post.userId, username: post.username, displayName: post.displayName, avatarUrl: post.avatarUrl })}
-                    title={`Click to chat with @${post.username}`}
+                    onClick={() => setSelectedProfileUser({ id: post.userId, username: post.username, displayName: post.displayName, avatarUrl: post.avatarUrl })}
+                    title={`Click to view @${post.username}'s profile & wall`}
                   >
                     <div className="author-avatar-wrap">
                       {post.avatarUrl ? (
@@ -1929,7 +2196,21 @@ export default function CommunityHome({ user }) {
 
                 {/* Post Media Display */}
                 {post.mediaUrl && (
-                  <div className="post-media-container">
+                  <div
+                    className="post-media-container"
+                    onDoubleClick={() => {
+                      if (!post.likedByMe) {
+                        handleToggleLike(post.id);
+                      } else {
+                        triggerHeartBurst(post.id);
+                      }
+                    }}
+                  >
+                    {heartBurstPostId === post.id && (
+                      <div className="post-ig-heart-burst" aria-hidden="true">
+                        <i className="fa-solid fa-heart" />
+                      </div>
+                    )}
                     {post.mediaType === 'image' && (
                       <div
                         className="post-image-wrap"
@@ -1963,18 +2244,40 @@ export default function CommunityHome({ user }) {
                   </div>
                 )}
 
-                {/* Facebook Reaction & Comment Counters Row */}
+                {/* Facebook + Instagram + X Reaction & Liked-By Summary Row */}
                 {(post.likeCount > 0 || post.commentsCount > 0) && (
                   <div className="post-metrics-row">
                     <div className="metrics-likes">
-                      {post.likeCount > 0 && (
-                        <span className="metrics-badge" title={`${post.likeCount} Likes`}>
-                          <span className="fb-like-circle">
-                            <i className="fa-solid fa-thumbs-up" />
-                          </span>
-                          <span className="metrics-count">{post.likeCount}</span>
-                        </span>
-                      )}
+                      {post.likeCount > 0 && (() => {
+                        const likers = resolvePostLikers(post);
+                        return (
+                          <button
+                            type="button"
+                            className="metrics-likers-btn"
+                            onClick={() => setLikersModalPost(post)}
+                            title="See everyone who liked this post"
+                          >
+                            {likers.length > 0 ? (
+                              <span className="metrics-liker-avatars">
+                                {likers.slice(0, 3).map((liker) => (
+                                  <img
+                                    key={liker.id || liker.username}
+                                    src={resolveAvatarUrl(liker.avatarUrl, liker.displayName || liker.username)}
+                                    alt={liker.displayName || liker.username}
+                                    className="metrics-liker-avatar"
+                                    onError={(e) => handleAvatarError(e, liker.displayName || liker.username)}
+                                  />
+                                ))}
+                              </span>
+                            ) : (
+                              <span className="fb-like-circle ig-heart-circle">
+                                <i className="fa-solid fa-heart" />
+                              </span>
+                            )}
+                            <span className="metrics-liked-text">{formatPostLikedSummary(post)}</span>
+                          </button>
+                        );
+                      })()}
                     </div>
                     <div className="metrics-comments-shares">
                       {post.commentsCount > 0 && (
@@ -1990,17 +2293,17 @@ export default function CommunityHome({ user }) {
                   </div>
                 )}
 
-                {/* Facebook Post Interactive Action Footer Bar */}
-                <footer className="post-card-footer fb-style-footer">
-                  {/* Like Button */}
+                {/* X + Facebook + Instagram Interactive Action Footer Bar */}
+                <footer className="post-card-footer fb-style-footer social-action-bar">
+                  {/* IG/X Heart + Like Button */}
                   <button
                     type="button"
-                    className={`post-action-btn like-action fb-like-btn ${post.likedByMe ? 'liked' : ''}`}
+                    className={`post-action-btn like-action fb-like-btn ig-like-btn ${post.likedByMe ? 'liked' : ''}`}
                     onClick={() => handleToggleLike(post.id)}
                     title={post.likedByMe ? 'Unlike' : 'Like'}
                   >
-                    <i className={`fa-${post.likedByMe ? 'solid' : 'regular'} fa-thumbs-up fb-action-icon`}></i>
-                    <span className="action-label">Like</span>
+                    <i className={`fa-${post.likedByMe ? 'solid' : 'regular'} fa-heart fb-action-icon`}></i>
+                    <span className="action-label">{post.likedByMe ? 'Liked' : 'Like'}</span>
                   </button>
 
                   {/* Comment Button */}
@@ -2010,40 +2313,33 @@ export default function CommunityHome({ user }) {
                     onClick={() => handleToggleComments(post.id)}
                     title="View & Add Comments"
                   >
-                    <i className="fa-regular fa-message fb-action-icon"></i>
+                    <i className="fa-regular fa-comment fb-action-icon"></i>
                     <span className="action-label">Comment</span>
                   </button>
 
-                  {/* Share Post */}
+                  {/* Repost / Share Button (Opens X / FB / IG Share Sheet) */}
                   <button
                     type="button"
                     className="post-action-btn share-action fb-share-btn"
                     onClick={() => {
-                      if (navigator.share) {
-                        navigator.share({
-                          title: `Post by @${post.username} on GioStex`,
-                          text: post.content,
-                          url: window.location.href,
-                        }).catch(() => {});
-                      } else {
-                        handleCopyInviteLink();
-                      }
+                      setShareFriendSearch('');
+                      setShareModalPost(post);
                     }}
-                    title="Share Post"
+                    title="Repost to Wall or Share with Friends"
                   >
-                    <i className="fa-solid fa-share fb-action-icon"></i>
+                    <i className="fa-solid fa-retweet fb-action-icon"></i>
                     <span className="action-label">Share</span>
                   </button>
 
-                  {/* Join / Connect Chat Button */}
+                  {/* Direct Send / Chat Button */}
                   <button
                     type="button"
                     className="post-action-btn connect-action fb-connect-btn"
                     onClick={() => handleStartChatWithUser({ id: post.userId, username: post.username, displayName: post.displayName, avatarUrl: post.avatarUrl })}
-                    title={`Chat with ${post.displayName || post.username}`}
+                    title={`Message ${post.displayName || post.username}`}
                   >
                     <i className="fa-solid fa-paper-plane fb-action-icon"></i>
-                    <span className="action-label">Chat</span>
+                    <span className="action-label">Message</span>
                   </button>
                 </footer>
 
@@ -2233,51 +2529,137 @@ export default function CommunityHome({ user }) {
   </main>
 
       {/* =========================================================================
-          RIGHT SIDEBAR: AI Spotlight & Trending
+          RIGHT SIDEBAR: X-Style Friends & Contacts Directory
           ========================================================================= */}
-      <aside className="community-sidebar-right">
-        {/* Scrolling AI Spotlight Ticker (.sidebar-card) */}
-        <div className="sidebar-card ai-spotlight-card">
-          <div className="spotlight-header">
-            <span className="spotlight-title">
-              <i className="fa-solid fa-bolt" style={{ color: '#eab308' }}></i>
-              <span>AI Tech Spotlight</span>
-            </span>
-            <span className="spotlight-badge">New</span>
+      <aside className="community-sidebar-right x-right-rail" aria-label="Friends List">
+        {/* X-Style Pill Search */}
+        <div className="x-right-search-card">
+          <i className="fa-solid fa-magnifying-glass search-mini-icon"></i>
+          <input
+            type="text"
+            placeholder="Search friends..."
+            value={friendSearch}
+            onChange={(e) => setFriendSearch(e.target.value)}
+            className="x-right-search-input"
+          />
+          {friendSearch && (
+            <button
+              type="button"
+              className="search-clear-btn"
+              onClick={() => setFriendSearch('')}
+              title="Clear search"
+            >
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          )}
+        </div>
+
+        {/* Friends List Card (X / Twitter "Who to connect" UX) */}
+        <div className="sidebar-card friends-sidebar-card x-friends-panel">
+          <div className="sidebar-header">
+            <div className="sidebar-title-row">
+              <i className="fa-solid fa-user-group sidebar-icon"></i>
+              <h3>Friends</h3>
+            </div>
+            <div className="sidebar-header-actions">
+              <button
+                type="button"
+                className="sidebar-clean-badge-btn"
+                onClick={() => navigate('/settings?tab=users')}
+                title="Clean & manage inactive users"
+              >
+                <i className="fa-solid fa-broom"></i>
+              </button>
+              <span className="sidebar-count-badge">
+                {filteredFriends.length}
+              </span>
+            </div>
           </div>
 
-          <div className="spotlight-scroller-wrap">
-            <div className="spotlight-ticker-track">
-              <div className="spotlight-item" onClick={() => navigate('/settings')}>
-                <div className="spotlight-item-icon" style={{ background: 'rgba(24, 119, 242, 0.15)', color: '#1877f2' }}>
-                  <i className="fa-solid fa-microphone-lines"></i>
-                </div>
-                <div className="spotlight-item-text">
-                  <strong>Neural Voice Dubbing</strong>
-                  <p>Instant speech synthesis in 100+ native dialects.</p>
-                </div>
+          <div className="sidebar-friends-list x-right-friends-scroll">
+            {friendsLoading ? (
+              <div className="sidebar-loading">
+                <i className="fa-solid fa-spinner fa-spin"></i>
+                <span>Loading friends...</span>
               </div>
+            ) : filteredFriends.length === 0 ? (
+              <div className="sidebar-empty">
+                <i className="fa-solid fa-user-xmark"></i>
+                <p>No friends found</p>
+              </div>
+            ) : (
+              filteredFriends.map((friend) => {
+                const isOnline = onlineIds.includes(friend.id);
+                const friendLastSeen = userStatuses[friend.id]?.lastSeen || friend.lastSeen;
+                const activity = getUserActivitySummary(isOnline, friendLastSeen, userStatuses[friend.id]?.status);
+                const status = userStatuses[friend.id]?.status || (isOnline ? 'online' : 'offline');
+                const hasDisplayName =
+                  friend.displayName &&
+                  friend.displayName.trim().toLowerCase() !== friend.username.trim().toLowerCase();
+                return (
+                  <div
+                    key={friend.id}
+                    className="sidebar-friend-item x-right-friend-row"
+                    onClick={() => setSelectedProfileUser(friend)}
+                    onContextMenu={(e) => handleFriendContextMenu(e, friend)}
+                    title={`View ${friend.displayName || friend.username}'s profile & news • ${activity.statusText}`}
+                  >
+                    <div className="friend-avatar-wrap">
+                      <img
+                        src={resolveAvatarUrl(friend.avatarUrl, friend.displayName || friend.username)}
+                        alt={friend.displayName || friend.username}
+                        className="friend-avatar"
+                        onError={(e) => handleAvatarError(e, friend.displayName || friend.username)}
+                      />
+                      <span className={`friend-status-dot ${status}`} />
+                    </div>
+                    <div className="friend-info">
+                      <span className="friend-name">
+                        {hasDisplayName ? friend.displayName : `@${friend.username}`}
+                      </span>
+                      {hasDisplayName && (
+                        <span className="x-right-friend-handle">@{friend.username}</span>
+                      )}
+                      <span className={`friend-status-label ${activity.badgeClass}`} title={activity.statusText}>
+                        {activity.label}
+                      </span>
+                    </div>
+                    <div className="friend-actions-group x-right-actions">
+                      <button
+                        type="button"
+                        className="x-right-msg-pill"
+                        title={`Message @${friend.username}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenChat(friend);
+                        }}
+                      >
+                        <i className="fa-solid fa-paper-plane"></i>
+                      </button>
+                      <button
+                        type="button"
+                        className="friend-delete-icon-btn"
+                        title={`Remove @${friend.username}`}
+                        onClick={(e) => handleDeleteFriendEasy(friend, e)}
+                      >
+                        <i className="fa-solid fa-trash-can"></i>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
 
-              <div className="spotlight-item" onClick={() => navigate('/settings')}>
-                <div className="spotlight-item-icon" style={{ background: 'rgba(139, 92, 246, 0.15)', color: '#8b5cf6' }}>
-                  <i className="fa-solid fa-brain"></i>
-                </div>
-                <div className="spotlight-item-text">
-                  <strong>Deep Context Summaries</strong>
-                  <p>Catch up on long conversation threads in 1 tap.</p>
-                </div>
-              </div>
-
-              <div className="spotlight-item" onClick={() => navigate('/settings')}>
-                <div className="spotlight-item-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
-                  <i className="fa-solid fa-shield-halved"></i>
-                </div>
-                <div className="spotlight-item-text">
-                  <strong>Quantum E2E Privacy</strong>
-                  <p>Next-gen encrypted storage for secret chats.</p>
-                </div>
-              </div>
-            </div>
+          <div className="sidebar-footer-link">
+            <button
+              type="button"
+              onClick={() => navigate('/friends')}
+              className="sidebar-see-all-btn"
+            >
+              <span>Show all friends ({friendsList.length})</span>
+              <i className="fa-solid fa-arrow-right"></i>
+            </button>
           </div>
         </div>
       </aside>
@@ -2326,16 +2708,206 @@ export default function CommunityHome({ user }) {
         <InstagramReelsViewer
           isOpen={activeReelIndex !== null}
           reels={reels}
+          favoriteReels={favoriteReels}
           initialReelIndex={activeReelIndex}
-          onClose={() => setActiveReelIndex(null)}
+          initialCollection={reelCollectionMode}
+          currentUser={user}
+          onClose={() => {
+            setActiveReelIndex(null);
+            setReelCollectionMode('all');
+          }}
           onToggleLike={(reelId) => {
-            const updated = toggleLikeReel(reelId);
-            setReels(updated);
+            const targetReel =
+              reels.find((r) => r.id === reelId) ||
+              favoriteReels.find((r) => r.id === reelId);
+            if (targetReel?.postId) {
+              handleToggleLike(targetReel.postId);
+            } else {
+              toggleLikeReel(reelId, user);
+              setReels(fetchRealReels(friendsList, posts, user));
+            }
+          }}
+          onToggleFavorite={(reelObj) => {
+            const { favorites } = toggleFavoriteReel(reelObj);
+            setFavoriteReels(favorites);
+            setReels(fetchRealReels(friendsList, posts, user));
+          }}
+          onShareToWall={async (reelObj) => {
+            const firstItem = reelObj.items?.[0] || {};
+            const authorLabel = reelObj.displayName
+              ? `${reelObj.displayName} (@${reelObj.username})`
+              : `@${reelObj.username || 'friend'}`;
+            const captionText = (reelObj.caption || firstItem.caption || '').trim();
+            const created = await createPost({
+              content: captionText
+                ? `🎬 Shared Reel from ${authorLabel}:\n\n${captionText}`
+                : `🎬 Shared a Reel from ${authorLabel}`,
+              mediaUrl: firstItem.url || null,
+              mediaType: firstItem.type === 'video' ? 'video' : firstItem.url ? 'image' : 'text',
+              language: postLanguage || 'en',
+            });
+            setPosts((prev) => [created, ...prev]);
           }}
           onReelWatched={(reelId) => {
             setWatchedReelIds((prev) => (prev.includes(reelId) ? prev : [...prev, reelId]));
           }}
         />
+      )}
+
+      {/* ❤️ Likers Modal (Shows everyone who liked the post) */}
+      {likersModalPost && (
+        <div className="social-modal-backdrop" onClick={() => setLikersModalPost(null)}>
+          <div className="social-modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="social-modal-header">
+              <h3>
+                <i className="fa-solid fa-heart" style={{ color: '#ef4444' }} /> Likes ({likersModalPost.likeCount || 0})
+              </h3>
+              <button type="button" onClick={() => setLikersModalPost(null)} aria-label="Close">
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+            <div className="social-modal-body">
+              {(() => {
+                const likers = resolvePostLikers(likersModalPost);
+                if (likers.length === 0) {
+                  return (
+                    <p className="social-modal-empty">
+                      {likersModalPost.likeCount > 0
+                        ? `${likersModalPost.likeCount} ${likersModalPost.likeCount === 1 ? 'person' : 'people'} liked this post.`
+                        : 'Be the first to like this post!'}
+                    </p>
+                  );
+                }
+                return likers.map((liker) => (
+                  <button
+                    type="button"
+                    key={liker.id || liker.username}
+                    className="social-liker-row"
+                    onClick={() => {
+                      setLikersModalPost(null);
+                      setSelectedProfileUser(liker);
+                    }}
+                  >
+                    <img
+                      src={resolveAvatarUrl(liker.avatarUrl, liker.displayName || liker.username)}
+                      alt={liker.displayName || liker.username}
+                      onError={(e) => handleAvatarError(e, liker.displayName || liker.username)}
+                    />
+                    <div className="social-liker-meta">
+                      <strong>{liker.isMe ? `${liker.displayName} (You)` : liker.displayName}</strong>
+                      <span>@{liker.username}</span>
+                    </div>
+                    <span className="social-liker-badge">
+                      <i className="fa-solid fa-heart" /> View Profile
+                    </span>
+                  </button>
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🔁 X / Facebook / Instagram Share Sheet */}
+      {shareModalPost && (
+        <div className="social-modal-backdrop" onClick={() => setShareModalPost(null)}>
+          <div className="social-modal-card share-sheet-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="social-modal-header">
+              <h3>
+                <i className="fa-solid fa-share-nodes" style={{ color: '#1877f2' }} /> Share Post
+              </h3>
+              <button type="button" onClick={() => setShareModalPost(null)} aria-label="Close">
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+
+            <div className="social-modal-body">
+              <div className="share-quick-actions-grid">
+                <button
+                  type="button"
+                  className="share-quick-btn primary"
+                  onClick={() => handleRepostToMyWall(shareModalPost)}
+                  disabled={sharingPostToWall}
+                >
+                  <i className={`fa-solid ${sharingPostToWall ? 'fa-spinner fa-spin' : 'fa-retweet'}`} />
+                  <span>{sharingPostToWall ? 'Reposting...' : 'Share / Repost to My Wall'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="share-quick-btn"
+                  onClick={() => {
+                    const shareText = `${shareModalPost.displayName || shareModalPost.username}: ${shareModalPost.content || ''}`;
+                    if (navigator.share) {
+                      navigator.share({
+                        title: `Post by @${shareModalPost.username} on GioStex`,
+                        text: shareText,
+                        url: window.location.href,
+                      }).catch(() => {});
+                    } else if (navigator.clipboard?.writeText) {
+                      navigator.clipboard.writeText(`${shareText}\n${window.location.href}`);
+                      setSocialToast('Copied post link to clipboard!');
+                    }
+                  }}
+                >
+                  <i className="fa-solid fa-link" />
+                  <span>Copy / External Share</span>
+                </button>
+              </div>
+
+              <div className="share-friends-divider">
+                <span>Send to Friends (Direct)</span>
+              </div>
+
+              <input
+                type="text"
+                className="share-friends-search"
+                placeholder="Search friend to send..."
+                value={shareFriendSearch}
+                onChange={(e) => setShareFriendSearch(e.target.value)}
+              />
+
+              <div className="share-friends-list">
+                {friendsList
+                  .filter((f) => {
+                    const q = shareFriendSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (f.displayName || '').toLowerCase().includes(q) ||
+                      (f.username || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((friend) => {
+                    const fId = friend.id || friend.userId;
+                    const isSent = Boolean(sentShareIds[`${shareModalPost.id}:${fId}`]);
+                    return (
+                      <div key={fId} className="share-friend-row">
+                        <img
+                          src={resolveAvatarUrl(friend.avatarUrl, friend.displayName || friend.username)}
+                          alt={friend.displayName || friend.username}
+                          onError={(e) => handleAvatarError(e, friend.displayName || friend.username)}
+                        />
+                        <div className="share-friend-info">
+                          <strong>{friend.displayName || friend.username}</strong>
+                          <span>@{friend.username}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className={`share-send-btn ${isSent ? 'sent' : ''}`}
+                          onClick={() => handleSendPostToFriend(friend, shareModalPost)}
+                        >
+                          {isSent ? 'Sent ✓' : 'Send'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                {friendsList.length === 0 && (
+                  <p className="social-modal-empty">No friends added yet.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ⚽ Fullscreen Live Scores Popup Screen */}
@@ -2369,8 +2941,29 @@ export default function CommunityHome({ user }) {
           onClose={() => setFriendContextMenu({ visible: false, x: 0, y: 0, friend: null })}
           onDelete={(f) => handleDeleteFriendEasy(f)}
           onOpenChat={(f) => handleOpenChat(f)}
-          onViewProfile={(f) => handleOpenChat(f)}
+          onViewProfile={(f) => setSelectedProfileUser(f)}
           onBlock={(f) => handleBlockFriend(f)}
+        />
+      )}
+
+      {selectedProfileUser && (
+        <UserProfileModal
+          user={selectedProfileUser}
+          userId={selectedProfileUser.id || selectedProfileUser.userId}
+          onClose={() => setSelectedProfileUser(null)}
+          onStartCall={async (friend, type) => {
+            try {
+              const res = await startConversation(friend.id || friend.userId);
+              const convId = res?.conversationId || res?.id;
+              if (convId) {
+                navigate(`/chat/${convId}`, {
+                  state: { friend, startCallOnMount: type },
+                });
+              }
+            } catch (err) {
+              console.error('Failed to start call from friend profile:', err);
+            }
+          }}
         />
       )}
     </div>

@@ -13,6 +13,8 @@ import AiAssistantModal from './AiAssistantModal';
 import LiveScoresModal from './LiveScoresModal';
 import MobileMenuModal from './MobileMenuModal';
 import GlobalCommunityModal from './GlobalCommunityModal';
+import LanguagePickerModal from './LanguagePickerModal';
+import { getLanguageInfo } from '../utils/languages';
 import { getRealFootballScores } from '../api/footballApi';
 import { useWeather } from '../contexts/WeatherContext';
 
@@ -33,7 +35,10 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
   const [showLiveScoresModal, setShowLiveScoresModal] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showGlobalCommunityModal, setShowGlobalCommunityModal] = useState(false);
+  const [showQuickLangModal, setShowQuickLangModal] = useState(false);
   const [liveMatchesCount, setLiveMatchesCount] = useState(0);
+  const activeLangCode = user?.preferredLanguage || language || 'en';
+  const activeLangInfo = getLanguageInfo(activeLangCode);
 
   useEffect(() => {
     let isMounted = true;
@@ -105,8 +110,26 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
 
   return (
     <nav className="navbar fb-navbar">
-      {/* 1. Facebook Left: Logo & Search */}
+      {/* 1. Left: Mobile User Avatar (X Style) + Logo + Desktop Search */}
       <div className="fb-nav-left">
+        {user && (
+          <button
+            type="button"
+            className="fb-mobile-avatar-trigger"
+            onClick={() => setShowMobileMenu(true)}
+            title="Account, Status, Theme & Menu"
+            aria-label="Open account menu"
+          >
+            <img
+              src={avatarSrc}
+              alt={user.username}
+              className="fb-mobile-top-avatar"
+              onError={(e) => handleAvatarError(e, user?.displayName || user?.username)}
+            />
+            <span className={`fb-mobile-top-dot ${myStatus}`} />
+          </button>
+        )}
+
         <Link to="/home" className="fb-brand" title="GioStex Home">
           <img className="fb-logo" src={chatImg} alt="GioStex" />
         </Link>
@@ -220,7 +243,7 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
           {/* Facebook Messenger Action Button */}
           <Link
             to="/friends"
-            className={`fb-circle-btn ${isFriends ? 'active' : ''}`}
+            className={`fb-circle-btn fb-messenger-nav-btn ${isFriends ? 'active' : ''}`}
             title="Messenger - Chats & Messages"
             aria-label="Messenger"
           >
@@ -239,6 +262,19 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
             aria-label="GioAI Assistant"
           >
             <i className="fa-solid fa-wand-magic-sparkles" />
+          </button>
+
+          {/* Quick Global Language Switcher Pill */}
+          <button
+            type="button"
+            onClick={() => setShowQuickLangModal(true)}
+            className="fb-lang-pill-btn"
+            title={`Language: ${activeLangInfo.name} — Click to switch anytime`}
+            aria-label="Change translation and app language"
+          >
+            <span>{activeLangInfo.flag}</span>
+            <span>{activeLangInfo.code.toUpperCase()}</span>
+            <i className="fa-solid fa-chevron-down" />
           </button>
 
           {/* Theme Toggle */}
@@ -361,6 +397,14 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
           user={user}
         />
       )}
+      <LanguagePickerModal
+        isOpen={showQuickLangModal}
+        onClose={() => setShowQuickLangModal(false)}
+        currentLanguage={activeLangCode}
+        onSelectLanguage={(code) => setLanguage(code)}
+        title="App & Translation Language"
+        subtitle="Switch immediately — posts, chats, and news update right away"
+      />
     </nav>
   );
 }

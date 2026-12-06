@@ -39,8 +39,8 @@ export default function MobileBottomNav() {
   }
 
   return (
-    <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
-      {/* 1. Home / Community Feed */}
+    <nav className="mobile-bottom-nav x-mobile-bottom-nav" aria-label="Mobile Navigation">
+      {/* 1. Home Timeline (X Home) */}
       <button
         type="button"
         className={`mobile-nav-item ${isHomeActive ? 'active' : ''}`}
@@ -48,12 +48,12 @@ export default function MobileBottomNav() {
         aria-label="Home"
       >
         <div className="mobile-nav-icon-wrap">
-          <i className="fa-solid fa-earth-americas" />
+          <i className="fa-solid fa-house" />
         </div>
-        <span className="mobile-nav-label">Feed</span>
+        <span className="mobile-nav-label">Home</span>
       </button>
 
-      {/* 2. Reels / 5h Statuses (Instagram & Facebook Style) */}
+      {/* 2. Reels / 5h Statuses */}
       <button
         type="button"
         className="mobile-nav-item"
@@ -77,7 +77,7 @@ export default function MobileBottomNav() {
         <span className="mobile-nav-label">Reels</span>
       </button>
 
-      {/* 3. Chats */}
+      {/* 3. Direct Messages / Chats (X Envelope) */}
       <button
         type="button"
         className={`mobile-nav-item ${isFriendsActive ? 'active' : ''}`}
@@ -85,7 +85,7 @@ export default function MobileBottomNav() {
         aria-label={t('chats')}
       >
         <div className="mobile-nav-icon-wrap">
-          <i className="fa-solid fa-comments" />
+          <i className={`fa-${isFriendsActive ? 'solid' : 'regular'} fa-envelope`} />
           {friendsBadgeCount > 0 && (
             <span className="mobile-nav-badge">{friendsBadgeCount > 99 ? '99+' : friendsBadgeCount}</span>
           )}
@@ -93,7 +93,7 @@ export default function MobileBottomNav() {
         <span className="mobile-nav-label">{t('chats')}</span>
       </button>
 
-      {/* 4. GioAI Assistant */}
+      {/* 4. GioAI Assistant (X Grok-style center-right sparkle) */}
       <button
         type="button"
         className="mobile-nav-item mobile-nav-gioai"
@@ -109,15 +109,15 @@ export default function MobileBottomNav() {
         <span className="mobile-nav-label">GioAI</span>
       </button>
 
-      {/* 5. More Menu */}
+      {/* 5. Menu / Account */}
       <button
         type="button"
-        className="mobile-nav-item mobile-nav-menu"
+        className={`mobile-nav-item mobile-nav-menu ${isSettingsActive ? 'active' : ''}`}
         onClick={() => {
           window.dispatchEvent(new CustomEvent('open-mobile-menu'));
         }}
         aria-label="Menu"
-        title="More Menu - Live Scores, Weather, Settings & Tools"
+        title="More Menu - Profile, Live Scores, Weather, Settings"
       >
         <div className="mobile-nav-icon-wrap">
           <i className="fa-solid fa-bars" />

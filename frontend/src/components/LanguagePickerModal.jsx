@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { WORLD_LANGUAGES, searchLanguages, getLanguageInfo } from '../utils/languages';
 
 export default function LanguagePickerModal({
@@ -27,7 +28,7 @@ export default function LanguagePickerModal({
 
   if (!isOpen) return null;
 
-  return (
+  const modalContent = (
     <div className="wa-lang-modal-overlay" onClick={onClose}>
       <div className="wa-lang-modal-card" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
@@ -184,4 +185,6 @@ export default function LanguagePickerModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

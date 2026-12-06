@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { confirmPasswordReset, login, requestPasswordReset } from '../api/authApi';
+import { confirmPasswordReset, login, requestPasswordReset, extractAuthErrorMessage } from '../api/authApi';
 import { useLanguage } from '../contexts/LanguageContext';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 import gcLogo from '../assets/giostex-logo.jpeg';
@@ -35,7 +35,7 @@ export default function Login({ onLogin }) {
       onLogin(response);
       navigate('/home');
     } catch (err) {
-      setError(err.response?.data || t('loginFailed'));
+      setError(extractAuthErrorMessage(err, t('loginFailed')));
     }
   };
 

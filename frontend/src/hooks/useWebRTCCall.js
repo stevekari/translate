@@ -489,7 +489,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
             if (peerRef.current && peerRef.current.iceConnectionState === 'checking') {
               triggerRealIceRestart();
             }
-          }, 6000);
+          }, 15000);
         }
       } else if (state === 'disconnected') {
         log('ICE disconnected, scheduling ICE restart check');

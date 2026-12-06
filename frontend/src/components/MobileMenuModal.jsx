@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import '../styles/mobileMenu.css';
 
 export default function MobileMenuModal({
@@ -24,6 +25,15 @@ export default function MobileMenuModal({
   formatTemp = (t) => `${t}°C`,
 }) {
   const navigate = useNavigate();
+  const { isStandalone, hasPrompt, installApp } = usePWAInstall();
+
+  const handleInstallToHomeScreen = async () => {
+    const res = await installApp();
+    onClose();
+    if (!res?.success && res?.outcome !== 'dismissed') {
+      window.dispatchEvent(new CustomEvent('open-pwa-install-modal'));
+    }
+  };
 
   // Close on Escape key
   useEffect(() => {
@@ -270,6 +280,27 @@ export default function MobileMenuModal({
           {/* Preferences & Settings List */}
           <div className="mobile-menu-section-label">Preferences & Account</div>
           <div className="mobile-menu-list">
+            {/* 📱 1-Tap Add to Home Screen / Install PWA */}
+            {!isStandalone && (
+              <div
+                className="mobile-menu-row clickable"
+                onClick={handleInstallToHomeScreen}
+              >
+                <div className="menu-row-icon" style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#fbbf24' }}>
+                  <i className="fa-solid fa-mobile-screen-button" />
+                </div>
+                <div className="menu-row-info">
+                  <div className="menu-row-title">Add to Home Screen</div>
+                  <div className="menu-row-sub">
+                    {hasPrompt ? 'Tap to install GioStex automatically' : 'Open straight to chats from your home screen'}
+                  </div>
+                </div>
+                <span className="menu-row-pill" style={{ background: '#f59e0b', color: '#0f172a', fontWeight: 700 }}>
+                  Install
+                </span>
+              </div>
+            )}
+
             {/* ⚙️ Settings */}
             <div
               className="mobile-menu-row clickable"

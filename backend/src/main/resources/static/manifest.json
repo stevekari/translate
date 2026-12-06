@@ -3,7 +3,7 @@
   "name": "GioStex",
   "short_name": "GioStex",
   "description": "Live translated instant messaging, voice, and video calling.",
-  "start_url": "/home",
+  "start_url": "/friends",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
@@ -14,10 +14,24 @@
   "prefer_related_applications": false,
   "shortcuts": [
     {
-      "name": "Chats",
+      "name": "Open Chats",
       "short_name": "Chats",
-      "description": "Open your conversations",
+      "description": "Jump straight to your messages",
       "url": "/friends",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Home Feed",
+      "short_name": "Feed",
+      "description": "Browse posts and reels",
+      "url": "/home",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Calls",
+      "short_name": "Calls",
+      "description": "View voice and video call history",
+      "url": "/calls",
       "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
     }
   ],

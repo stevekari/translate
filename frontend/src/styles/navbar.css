@@ -564,14 +564,22 @@
     .fb-mobile-top-dot.busy { background: #f59e0b; }
     .fb-mobile-top-dot.offline { background: #94a3b8; }
 
-    /* Center brand mark cleanly on mobile like X */
+    /* Place brand logo beside avatar with generous gap away from right-side Live Score pill */
+    .fb-nav-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex: 0 0 auto;
+    }
+
     .fb-brand {
-        position: absolute;
-        left: 50%;
-        transform: translateX(-50%);
+        position: static;
+        left: auto;
+        transform: none;
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        margin-right: 12px;
     }
 
     .fb-logo {
@@ -582,15 +590,17 @@
     }
 
     .fb-nav-right {
-        gap: 6px;
+        gap: 8px;
+        margin-left: auto;
     }
 
-    /* Hide redundant desktop/menu buttons on mobile (top-left avatar & bottom Menu tab handle drawer) */
+    /* Hide redundant desktop/menu & duplicate GioAI buttons on mobile (GioAI is in bottom X menu) */
     .fb-messenger-nav-btn,
     .fb-profile-wrap,
     .fb-logout-btn,
     .theme-toggle,
-    .fb-mobile-menu-btn {
+    .fb-mobile-menu-btn,
+    .navbar .gioai-circle-btn {
         display: none !important;
     }
 
@@ -605,20 +615,9 @@
         visibility: visible !important;
         opacity: 1 !important;
         height: 30px !important;
-        padding: 0 8px !important;
+        padding: 0 10px !important;
         font-size: 0.72rem !important;
         flex-shrink: 0 !important;
-    }
-
-    .gioai-circle-btn {
-        display: inline-flex !important;
-        visibility: visible !important;
-        opacity: 1 !important;
-        width: 32px !important;
-        height: 32px !important;
-        flex-shrink: 0 !important;
-        font-size: 0.9rem !important;
-        border-radius: 50% !important;
     }
 }
 

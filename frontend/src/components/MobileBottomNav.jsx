@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { useTheme } from '../contexts/ThemeContext';
@@ -11,6 +11,8 @@ export default function MobileBottomNav() {
   const { theme, toggleTheme } = useTheme();
   const { t } = useLanguage();
   const { user } = useAuth();
+  const [navHidden, setNavHidden] = useState(false);
+  const lastScrollYRef = useRef(0);
 
   const conversations = useSelector((state) => state.chat?.conversations || {});
 
@@ -33,13 +35,53 @@ export default function MobileBottomNav() {
   const isSettingsActive = location.pathname === '/settings';
   const isChatOpen = location.pathname.startsWith('/chat/');
 
+  useEffect(() => {
+    setNavHidden(false);
+    lastScrollYRef.current = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (isChatOpen) return undefined;
+
+    const handleScroll = (event) => {
+      const target = event?.target;
+      let currentY = window.scrollY || document.documentElement.scrollTop || 0;
+      if (target && target !== document && target !== window && target !== document.documentElement) {
+        if (typeof target.scrollTop === 'number' && target.scrollHeight > target.clientHeight + 20) {
+          currentY = target.scrollTop;
+        } else {
+          return;
+        }
+      }
+
+      const prevY = lastScrollYRef.current;
+      const delta = currentY - prevY;
+      if (Math.abs(delta) < 8) return;
+
+      if (currentY <= 24) {
+        setNavHidden(false);
+      } else if (delta > 0) {
+        setNavHidden(true);
+      } else {
+        setNavHidden(false);
+      }
+      lastScrollYRef.current = Math.max(0, currentY);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true, capture: true });
+    return () => window.removeEventListener('scroll', handleScroll, { capture: true });
+  }, [isChatOpen]);
+
   // If in an active chat screen on mobile, hide bottom menu so chat input gets full space
   if (isChatOpen) {
     return null;
   }
 
   return (
-    <nav className="mobile-bottom-nav x-mobile-bottom-nav" aria-label="Mobile Navigation">
+    <nav
+      className={`mobile-bottom-nav x-mobile-bottom-nav ${navHidden ? 'nav-scroll-hidden' : ''}`}
+      aria-label="Mobile Navigation"
+    >
       {/* 1. Home Timeline (X Home) */}
       <button
         type="button"
@@ -77,7 +119,7 @@ export default function MobileBottomNav() {
         <span className="mobile-nav-label">Reels</span>
       </button>
 
-      {/* 3. Direct Messages / Chats (X Envelope) */}
+      {/* 3. Direct Messages / Chats (Distinct Chat Bubble Icon) */}
       <button
         type="button"
         className={`mobile-nav-item ${isFriendsActive ? 'active' : ''}`}
@@ -85,7 +127,7 @@ export default function MobileBottomNav() {
         aria-label={t('chats')}
       >
         <div className="mobile-nav-icon-wrap">
-          <i className={`fa-${isFriendsActive ? 'solid' : 'regular'} fa-envelope`} />
+          <i className={`fa-${isFriendsActive ? 'solid' : 'regular'} fa-comment-dots`} />
           {friendsBadgeCount > 0 && (
             <span className="mobile-nav-badge">{friendsBadgeCount > 99 ? '99+' : friendsBadgeCount}</span>
           )}

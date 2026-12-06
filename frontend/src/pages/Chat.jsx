@@ -1286,6 +1286,7 @@ export default function Chat({ currentUserId, currentUser }) {
           currentUser={currentUser}
           isMutedAudio={call.isMutedAudio}
           isMutedVideo={call.isMutedVideo}
+          remoteVideoEnabled={call.remoteVideoEnabled}
           facingMode={call.facingMode}
           toggleMuteAudio={call.toggleMuteAudio}
           toggleMuteVideo={call.toggleMuteVideo}

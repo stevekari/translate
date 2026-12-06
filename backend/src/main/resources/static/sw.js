@@ -1,5 +1,5 @@
 // public/sw.js
-const CACHE_NAME = 'giochat-v1';
+const CACHE_NAME = 'giochat-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -57,15 +57,15 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() => {
-        // If network fails (offline), fall back to cache
+        // If network fails (offline), fall back to cache cleanly without returning undefined
         return caches.match(event.request).then((cachedResponse) => {
           if (cachedResponse) {
             return cachedResponse;
           }
-          // Fallback to cached index.html for navigation requests
           if (event.request.mode === 'navigate') {
-            return caches.match('/index.html');
+            return caches.match('/index.html').then((idx) => idx || Response.error());
           }
+          return Response.error();
         });
       })
   );

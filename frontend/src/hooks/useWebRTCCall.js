@@ -88,6 +88,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const [error, setError] = useState('');
   const [isMutedAudio, setIsMutedAudio] = useState(false);
   const [isMutedVideo, setIsMutedVideo] = useState(false);
+  const [remoteVideoEnabled, setRemoteVideoEnabled] = useState(true);
   const [facingMode, setFacingMode] = useState('user');
 
   const callStateRef = useRef(callState);
@@ -156,6 +157,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     setIsRinging(false);
     setIsMutedAudio(false);
     setIsMutedVideo(false);
+    setRemoteVideoEnabled(true);
     pendingOfferRef.current = null;
     pendingIceCandidatesRef.current = [];
     seenCandidatesRef.current.clear();
@@ -428,6 +430,15 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         setCallState('connected');
         setIsRinging(false);
         stopCallSounds();
+      } else if (state === 'checking') {
+        if (isCallerRef.current && !iceRestartTimerRef.current) {
+          iceRestartTimerRef.current = window.setTimeout(() => {
+            iceRestartTimerRef.current = null;
+            if (peerRef.current && peerRef.current.iceConnectionState === 'checking') {
+              triggerRealIceRestart();
+            }
+          }, 6000);
+        }
       } else if (state === 'disconnected') {
         log('ICE disconnected, scheduling ICE restart check');
         if (!iceRestartTimerRef.current) {
@@ -879,6 +890,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       } else if (signal.callType === 'media-toggle') {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         log('Received media-toggle signal:', signal);
+        if (typeof signal.videoEnabled === 'boolean') {
+          setRemoteVideoEnabled(signal.videoEnabled);
+        }
         if (signal.videoEnabled) {
           callTypeRef.current = 'video';
           setCallType('video');
@@ -970,6 +984,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     error,
     isMutedAudio,
     isMutedVideo,
+    remoteVideoEnabled,
     startCall,
     acceptCall: () => acceptCall(),
     endCall: () => closePeer(true),

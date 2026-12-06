@@ -15,13 +15,21 @@ export default function PWAInstallPrompt() {
     }
 
     const dismissed = sessionStorage.getItem('giochat_pwa_dismissed') || sessionStorage.getItem('tranchat_pwa_dismissed');
-    if (!dismissed) {
+    if (dismissed) return;
+
+    // Show floating banner automatically on iOS / Android / whenever native beforeinstallprompt is ready
+    if (hasPrompt) {
+      setShowPrompt(true);
+      return;
+    }
+
+    if (isIOS || isAndroid) {
       const timer = setTimeout(() => {
         setShowPrompt(true);
       }, 1500);
       return () => clearTimeout(timer);
     }
-  }, [isStandalone]);
+  }, [isStandalone, hasPrompt, isIOS, isAndroid]);
 
   useEffect(() => {
     const handleOpenModal = () => {
@@ -39,8 +47,10 @@ export default function PWAInstallPrompt() {
       setShowPrompt(false);
       setShowGuideModal(false);
       sessionStorage.setItem('giochat_pwa_dismissed', '1');
+    } else if (res?.outcome === 'dismissed') {
+      setShowPrompt(false);
     } else {
-      // If browser doesn't support automatic prompt, show easy visual steps modal
+      // Only show guide modal if native browser install is unavailable (e.g. iOS Safari or non-HTTPS dev host)
       setShowGuideModal(true);
     }
   };
@@ -58,7 +68,7 @@ export default function PWAInstallPrompt() {
             <img src={gcLogo} alt="GioStex" className="pwa-floating-icon" />
             <div className="pwa-floating-info">
               <span className="pwa-floating-title">Install GioStex App</span>
-              <span className="pwa-floating-subtitle">Fast, full-screen chat & calls</span>
+              <span className="pwa-floating-subtitle">Open straight to chats from your home screen</span>
             </div>
           </div>
 

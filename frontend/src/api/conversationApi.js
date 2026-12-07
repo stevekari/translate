@@ -6,7 +6,10 @@ export function startConversation(friendId) {
 
 export function sendFriendRequest(friendId) {
   return api.post('/conversations/start', { friendId: Number(friendId) })
-    .catch(() => api.post('/conversations/request', { friendId: Number(friendId) }))
+    .catch((err) => {
+      if (err?.response?.status === 401) throw err;
+      return api.post('/conversations/request', { friendId: Number(friendId) });
+    })
     .then((res) => res.data);
 }
 

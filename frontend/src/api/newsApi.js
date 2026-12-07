@@ -173,22 +173,102 @@ export const FALLBACK_NEWS = [
 ];
 
 /**
- * Clean HTML strings
+ * Decode HTML entities (including &nbsp;, &rsquo;, numeric entities, and double-encoded entities)
  */
-function cleanText(htmlOrText = '', maxLength = 180) {
-  if (!htmlOrText) return '';
+function decodeEntities(raw = '') {
+  if (!raw) return '';
+  let text = String(raw);
   try {
     const div = document.createElement('div');
-    div.innerHTML = htmlOrText;
-    let text = div.textContent || div.innerText || '';
-    text = text.replace(/\s+/g, ' ').trim();
-    if (text.length > maxLength) {
-      return text.substring(0, maxLength).trim() + '...';
+    // Double pass handles double-encoded strings such as &amp;nbsp;
+    div.innerHTML = text;
+    text = div.textContent || div.innerText || text;
+    if (/&[a-zA-Z0-9#]+;/.test(text)) {
+      div.innerHTML = text;
+      text = div.textContent || div.innerText || text;
     }
-    return text;
-  } catch {
-    return String(htmlOrText).substring(0, maxLength);
+  } catch {}
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Clean HTML strings & Google News RSS related-links HTML cleanly without leaving symbols like &nbsp;
+ */
+function cleanText(htmlOrText = '', mainTitle = '', mainSource = '', maxLength = 240) {
+  if (!htmlOrText) return '';
+  const rawStr = String(htmlOrText);
+
+  try {
+    if (/<li[\s>]/i.test(rawStr)) {
+      const container = document.createElement('div');
+      container.innerHTML = rawStr;
+      const items = Array.from(container.querySelectorAll('li'));
+      const normMain = decodeEntities(mainTitle).toLowerCase();
+      const related = [];
+
+      for (const li of items) {
+        const fontEl = li.querySelector('font');
+        const outlet = fontEl ? decodeEntities(fontEl.textContent || '') : '';
+        if (fontEl) fontEl.remove();
+        const headline = decodeEntities(li.textContent || '');
+        if (!headline) continue;
+        if (
+          headline.toLowerCase() === normMain ||
+          (normMain && related.length === 0 && headline.toLowerCase().startsWith(normMain))
+        ) {
+          continue;
+        }
+        related.push(outlet ? `${headline} (${outlet})` : headline);
+        if (related.length >= 3) break;
+      }
+
+      if (related.length > 0) {
+        const joined = `Related coverage: ${related.join(' • ')}`;
+        return joined.length > maxLength ? `${joined.slice(0, maxLength).trim()}...` : joined;
+      }
+    }
+  } catch {}
+
+  let prepared = rawStr
+    .replace(/(?:&nbsp;|\u00A0){2,}/gi, ' — ')
+    .replace(/<[^>]*>/g, ' ');
+  let text = decodeEntities(prepared);
+  const cleanMain = decodeEntities(mainTitle);
+  const normMain = cleanMain.toLowerCase();
+  const cleanSrc = decodeEntities(mainSource);
+
+  if (normMain && text.toLowerCase().startsWith(normMain)) {
+    let rest = text.slice(cleanMain.length).trim();
+    rest = rest.replace(/^[-—•:\s]+/, '').trim();
+    if (cleanSrc && rest.toLowerCase().startsWith(cleanSrc.toLowerCase())) {
+      rest = rest.slice(cleanSrc.length).replace(/^[-—•:\s]+/, '').trim();
+    }
+    text = rest || `Full report from ${cleanSrc || 'news desk'}.`;
   }
+  if (text.length > maxLength) {
+    return `${text.slice(0, maxLength).trim()}...`;
+  }
+  return text;
+}
+
+export function sanitizeArticle(art) {
+  if (!art) return art;
+  let cleanTitle = decodeEntities(art.title || '');
+  const cleanSource = decodeEntities(art.source || '');
+  if (cleanSource && cleanTitle.toLowerCase().endsWith(` - ${cleanSource.toLowerCase()}`)) {
+    cleanTitle = cleanTitle.slice(0, cleanTitle.length - ` - ${cleanSource}`.length).trim();
+  }
+  const cleanSummary = cleanText(art.summary || '', cleanTitle, cleanSource);
+  return {
+    ...art,
+    title: cleanTitle,
+    source: cleanSource,
+    summary: cleanSummary || `Full report from ${cleanSource || 'news desk'}.`,
+  };
 }
 
 /**
@@ -254,15 +334,15 @@ async function fetchSingleRss(cCode, category) {
 
     const flag = getFlag(cCode);
     return data.items.slice(0, 4).map((item, idx) => {
-      let title = item.title?.replace(/&amp;/g, '&')?.replace(/&#39;/g, "'") || '';
-      let sourceName = item.author || (cCode + ' News');
+      let title = decodeEntities(item.title || '');
+      let sourceName = decodeEntities(item.author || `${cCode} News`);
       if (title.includes(' - ')) {
         const parts = title.split(' - ');
-        sourceName = parts[parts.length - 1].trim();
+        sourceName = decodeEntities(parts[parts.length - 1].trim());
         title = parts.slice(0, parts.length - 1).join(' - ').trim();
       }
 
-      return {
+      return sanitizeArticle({
         id: `client-news-${cCode}-${idx}-${Date.now()}`,
         source: sourceName,
         handle: `@${sourceName.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
@@ -271,13 +351,13 @@ async function fetchSingleRss(cCode, category) {
         category: category === 'all' ? (cCode === 'ALL' || cCode === 'WORLD' ? 'World' : cCode) : category,
         country: cCode,
         title,
-        summary: cleanText(item.description) || title,
+        summary: cleanText(item.description, title, sourceName) || `Full report from ${sourceName}.`,
         url: item.link || item.guid || 'https://news.google.com',
         timeAgo: formatTimeAgo(item.pubDate),
         imageUrl: item.thumbnail || item.enclosure?.link || null,
         likes: Math.floor(Math.random() * 600) + 120,
         reposts: Math.floor(Math.random() * 180) + 30,
-      };
+      });
     });
   } catch {
     return [];
@@ -317,7 +397,7 @@ async function fetchClientRss(country, category) {
  * @param {boolean} forceRefresh whether to bypass cache
  */
 export async function getLiveNews(category = 'all', country = 'ALL', forceRefresh = false) {
-  const cacheKey = `gio_news_${country}_${category}`;
+  const cacheKey = `gio_news_v2_${country}_${category}`;
 
   // 1. Check in-memory session cache (60 seconds)
   if (!forceRefresh) {
@@ -326,7 +406,7 @@ export async function getLiveNews(category = 'all', country = 'ALL', forceRefres
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Date.now() - parsed.timestamp < 60 * 1000 && Array.isArray(parsed.articles) && parsed.articles.length > 0) {
-          return parsed.articles;
+          return parsed.articles.map(sanitizeArticle);
         }
       }
     } catch {}
@@ -339,10 +419,11 @@ export async function getLiveNews(category = 'all', country = 'ALL', forceRefres
       timeout: 5000,
     });
     if (res.data && Array.isArray(res.data) && res.data.length > 0) {
+      const cleaned = res.data.map(sanitizeArticle);
       try {
-        sessionStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), articles: res.data }));
+        sessionStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), articles: cleaned }));
       } catch {}
-      return res.data;
+      return cleaned;
     }
   } catch (backendErr) {
     console.warn('Backend /api/news unavailable, trying direct RSS:', backendErr?.message);

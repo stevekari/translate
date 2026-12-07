@@ -7,6 +7,7 @@ export default function AiAssistantModal({
   isOpen,
   onClose,
   initialContext = '',
+  initialQuestion = '',
   chatPartnerName = 'your friend',
   preferredLanguage = 'en',
   onInsertIntoChat,
@@ -40,9 +41,12 @@ export default function AiAssistantModal({
         },
       ]);
 
+      if (initialQuestion) {
+        setQuestion(initialQuestion);
+      }
       setTimeout(() => textareaRef.current?.focus(), 150);
     }
-  }, [isOpen, initialContext, chatPartnerName]);
+  }, [isOpen, initialContext, initialQuestion, chatPartnerName]);
 
   useEffect(() => {
     if (chatScrollRef.current) {

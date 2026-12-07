@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getLiveNews, FALLBACK_NEWS, NEWS_COUNTRIES, NEWS_CATEGORIES } from '../api/newsApi';
+import { getLiveNews, FALLBACK_NEWS, NEWS_COUNTRIES, NEWS_CATEGORIES, sanitizeArticle } from '../api/newsApi';
 import { quickTranslate, sendMessageRest, getMyConversations, startConversation } from '../api/conversationApi';
 import { isFriendDeleted } from '../utils/deletedFriends';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -8,7 +8,13 @@ import { resolveBackendUrl } from '../utils/apiBaseUrl';
 import LanguagePickerModal from './LanguagePickerModal';
 import { WORLD_LANGUAGES, getLanguageInfo } from '../utils/languages';
 
-export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
+export default function HomeNewsFeed({
+  user,
+  hasCommunityPosts = true,
+  pinnedArticle = null,
+  initialNewsQuery = '',
+  onClearPinnedArticle,
+}) {
   const navigate = useNavigate();
   const { language: currentAppLang } = useLanguage();
   const defaultTarget = user?.preferredLanguage || currentAppLang || 'en';
@@ -569,8 +575,76 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
       )}
 
       {/* News Posts List */}
+      {(pinnedArticle || initialNewsQuery) && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            padding: '10px 14px',
+            marginBottom: '12px',
+            borderRadius: '12px',
+            background: 'rgba(29, 155, 240, 0.14)',
+            border: '1px solid rgba(29, 155, 240, 0.35)',
+            fontSize: '0.84rem',
+          }}
+        >
+          <span>
+            <i className="fa-solid fa-magnifying-glass" style={{ marginRight: '8px', color: '#38bdf8' }} />
+            Showing searched news{initialNewsQuery ? <> for <strong>&ldquo;{initialNewsQuery}&rdquo;</strong></> : ''} on your page
+          </span>
+          {onClearPinnedArticle && (
+            <button
+              type="button"
+              onClick={onClearPinnedArticle}
+              style={{
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: 'rgba(255,255,255,0.08)',
+                color: 'inherit',
+                borderRadius: '9999px',
+                padding: '4px 10px',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Show all news
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="home-news-cards-list">
-        {newsList.map((article) => {
+        {(() => {
+          let ordered = newsList;
+          if (pinnedArticle) {
+            ordered = [
+              pinnedArticle,
+              ...newsList.filter(
+                (a) =>
+                  a.id !== pinnedArticle.id &&
+                  (!pinnedArticle.url || a.url !== pinnedArticle.url) &&
+                  a.title !== pinnedArticle.title
+              ),
+            ];
+          } else if (initialNewsQuery && initialNewsQuery.trim()) {
+            const q = initialNewsQuery.trim().toLowerCase();
+            const matching = newsList.filter((a) =>
+              `${a.title || ''} ${a.summary || ''} ${a.source || ''} ${a.category || ''}`.toLowerCase().includes(q)
+            );
+            if (matching.length > 0) ordered = matching;
+          }
+          return ordered;
+        })().map((rawArticle) => {
+          const article = sanitizeArticle(rawArticle);
+          const isPinnedSearched = Boolean(
+            pinnedArticle &&
+              (article.id === pinnedArticle.id ||
+                (pinnedArticle.url && article.url === pinnedArticle.url) ||
+                rawArticle.title === pinnedArticle.title ||
+                article.title === sanitizeArticle(pinnedArticle)?.title)
+          );
           const articleLikeInfo = likesState[article.id] || {
             liked: false,
             count: article.likes || 120,
@@ -584,7 +658,11 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
           const displaySummary = translation?.isShowing ? translation.summary : article.summary;
 
           return (
-            <article key={article.id} className="post-card home-news-card">
+            <article
+              key={article.id}
+              className="post-card home-news-card"
+              style={isPinnedSearched ? { border: '1.5px solid #1d9bf0', boxShadow: '0 8px 28px rgba(29, 155, 240, 0.18)' } : undefined}
+            >
               {/* Header */}
               <header className="post-card-header">
                 <div className="post-author-info">
@@ -627,8 +705,41 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
 
               {/* Body */}
               <div className="post-card-body">
+                {isPinnedSearched && (
+                  <div style={{ marginBottom: '8px' }}>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 10px',
+                        borderRadius: '9999px',
+                        background: 'rgba(29, 155, 240, 0.16)',
+                        color: '#38bdf8',
+                        fontSize: '0.74rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <i className="fa-solid fa-magnifying-glass" /> Searched Story
+                    </span>
+                  </div>
+                )}
                 <h3 className="news-feed-headline">{displayTitle}</h3>
                 <p className="news-feed-summary">{displaySummary}</p>
+                {isPinnedSearched && article.url && (
+                  <div style={{ marginTop: '10px', marginBottom: '6px' }}>
+                    <a
+                      href={article.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="news-modal-open-link-btn"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}
+                    >
+                      <span>Read more on {article.source || 'Next Page'}</span>
+                      <i className="fa-solid fa-arrow-right" />
+                    </a>
+                  </div>
+                )}
 
                 {/* Translation Indicator Box */}
                 {translation?.isShowing && (
@@ -681,8 +792,8 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
                   </div>
                 )}
 
-                {/* Read Full Story Button */}
-                {article.url && (
+                {/* Read Full Story Button (single crisp action, hidden if pinned CTA already rendered above) */}
+                {article.url && !isPinnedSearched && (
                   <div className="news-read-action-banner">
                     <a
                       href={article.url}
@@ -841,20 +952,22 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
       </div>
 
       {/* Reader Modal */}
-      {selectedArticle && (
+      {selectedArticle && (() => {
+        const cleanModalArt = sanitizeArticle(selectedArticle);
+        return (
         <div className="match-modal-backdrop" onClick={() => setSelectedArticle(null)}>
           <div className="match-modal-card news-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="match-modal-header">
               <div className="news-modal-source-row">
                 <span className="news-source-tag">
-                  <span>{selectedArticle.sourceLogo || '📰'}</span>
-                  <strong>{selectedArticle.source}</strong>
-                  {selectedArticle.handle && (
-                    <span style={{ opacity: 0.7, fontSize: '0.75rem' }}>{selectedArticle.handle}</span>
+                  <span>{cleanModalArt.sourceLogo || '📰'}</span>
+                  <strong>{cleanModalArt.source}</strong>
+                  {cleanModalArt.handle && (
+                    <span style={{ opacity: 0.7, fontSize: '0.75rem' }}>{cleanModalArt.handle}</span>
                   )}
                 </span>
-                <span className="news-cat-pill">{selectedArticle.category}</span>
-                <span className="news-time-ago">{selectedArticle.timeAgo}</span>
+                <span className="news-cat-pill">{cleanModalArt.category}</span>
+                <span className="news-time-ago">{cleanModalArt.timeAgo}</span>
               </div>
               <button
                 type="button"
@@ -867,44 +980,44 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
             </div>
 
             <h3 className="news-modal-headline">
-              {translations[selectedArticle.id]?.isShowing
-                ? translations[selectedArticle.id].title
-                : selectedArticle.title}
+              {translations[cleanModalArt.id]?.isShowing
+                ? translations[cleanModalArt.id].title
+                : cleanModalArt.title}
             </h3>
             <p className="news-modal-lead">
-              {translations[selectedArticle.id]?.isShowing
-                ? translations[selectedArticle.id].summary
-                : selectedArticle.summary}
+              {translations[cleanModalArt.id]?.isShowing
+                ? translations[cleanModalArt.id].summary
+                : cleanModalArt.summary}
             </p>
 
-            {translations[selectedArticle.id]?.isShowing && (
+            {translations[cleanModalArt.id]?.isShowing && (
               <div className="translation-indicator-box news-translation-banner" style={{ margin: '8px 0' }}>
                 <i className="fa-solid fa-wand-magic-sparkles"></i>
                 <span>
-                  Translated to <strong>{translations[selectedArticle.id].targetLang.toUpperCase()}</strong> via GioStex AI
+                  Translated to <strong>{translations[cleanModalArt.id].targetLang.toUpperCase()}</strong> via GioStex AI
                 </span>
               </div>
             )}
 
-            {selectedArticle.imageUrl && (
+            {cleanModalArt.imageUrl && (
               <div style={{ borderRadius: '12px', overflow: 'hidden', maxHeight: '220px', margin: '12px 0' }}>
                 <img
-                  src={selectedArticle.imageUrl}
-                  alt={selectedArticle.title}
+                  src={cleanModalArt.imageUrl}
+                  alt={cleanModalArt.title}
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />
               </div>
             )}
 
             <div className="news-modal-footer">
-              {selectedArticle.url ? (
+              {cleanModalArt.url ? (
                 <a
-                  href={selectedArticle.url}
+                  href={cleanModalArt.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="news-modal-open-link-btn"
                 >
-                  <i className="fa-solid fa-arrow-up-right-from-square"></i> Read Full Story on {selectedArticle.source}
+                  <i className="fa-solid fa-arrow-up-right-from-square"></i> Read more on {cleanModalArt.source} →
                 </a>
               ) : (
                 <span className="news-read-time">
@@ -915,14 +1028,15 @@ export default function HomeNewsFeed({ user, hasCommunityPosts = true }) {
               <button
                 type="button"
                 className="news-share-btn"
-                onClick={() => handleShare(selectedArticle)}
+                onClick={() => handleShare(cleanModalArt)}
               >
                 <i className="fa-solid fa-share-nodes"></i> Share Story
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       <LanguagePickerModal
         isOpen={showNewsLangModal}

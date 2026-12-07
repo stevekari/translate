@@ -185,11 +185,11 @@ public class NewsService {
 
             for (int i = 0; i < max; i++) {
                 Element item = (Element) items.item(i);
-                String rawTitle = getElementText(item, "title");
+                String rawTitle = decodeHtmlEntities(getElementText(item, "title"));
                 String link = getElementText(item, "link");
                 String pubDateStr = getElementText(item, "pubDate");
                 String desc = getElementText(item, "description");
-                String source = getElementText(item, "source");
+                String source = decodeHtmlEntities(getElementText(item, "source"));
 
                 // Parse source from title if source tag is missing (Google news formats: "Headline - Source Name")
                 String title = rawTitle;
@@ -197,15 +197,17 @@ public class NewsService {
                     int lastDash = rawTitle.lastIndexOf(" - ");
                     source = rawTitle.substring(lastDash + 3).trim();
                     title = rawTitle.substring(0, lastDash).trim();
+                } else if (source != null && !source.isBlank() && rawTitle.endsWith(" - " + source)) {
+                    title = rawTitle.substring(0, rawTitle.length() - (" - " + source).length()).trim();
                 }
 
                 if (source == null || source.isBlank()) {
                     source = countryCode + " News";
                 }
 
-                String cleanSummary = cleanHtml(desc);
+                String cleanSummary = buildCleanNewsSummary(desc, title, source);
                 if (cleanSummary.isEmpty()) {
-                    cleanSummary = title;
+                    cleanSummary = title + " (" + source + ")";
                 }
 
                 String timeAgo = formatTimeAgo(pubDateStr);
@@ -244,16 +246,112 @@ public class NewsService {
         return "";
     }
 
+    private static final Pattern LI_PATTERN = Pattern.compile("<li[^>]*>(.*?)</li>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern FONT_SOURCE_PATTERN = Pattern.compile("<font[^>]*>(.*?)</font>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern NUMERIC_ENTITY_PATTERN = Pattern.compile("&#(\\d+);");
+    private static final Pattern HEX_ENTITY_PATTERN = Pattern.compile("&#x([0-9a-fA-F]+);", Pattern.CASE_INSENSITIVE);
+
+    private String decodeHtmlEntities(String input) {
+        if (input == null || input.isEmpty()) return "";
+        String out = input
+                .replace("&amp;", "&")
+                .replaceAll("(?i)(?:&nbsp;|\\u00A0){2,}", " — ")
+                .replaceAll("(?i)&nbsp;", " ")
+                .replace("\u00A0", " ")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&#039;", "'")
+                .replace("&apos;", "'")
+                .replace("&rsquo;", "\u2019")
+                .replace("&lsquo;", "\u2018")
+                .replace("&rdquo;", "\u201D")
+                .replace("&ldquo;", "\u201C")
+                .replace("&mdash;", " — ")
+                .replace("&ndash;", " - ")
+                .replace("&hellip;", "...")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                // Run a second pass for double-encoded entities like &amp;nbsp;
+                .replaceAll("(?i)&nbsp;", " ");
+
+        Matcher dec = NUMERIC_ENTITY_PATTERN.matcher(out);
+        StringBuffer sb = new StringBuffer();
+        while (dec.find()) {
+            try {
+                int code = Integer.parseInt(dec.group(1));
+                String ch = (code == 160) ? " " : new String(Character.toChars(code));
+                dec.appendReplacement(sb, Matcher.quoteReplacement(ch));
+            } catch (Exception ignored) {
+                dec.appendReplacement(sb, " ");
+            }
+        }
+        dec.appendTail(sb);
+        out = sb.toString();
+
+        Matcher hex = HEX_ENTITY_PATTERN.matcher(out);
+        sb = new StringBuffer();
+        while (hex.find()) {
+            try {
+                int code = Integer.parseInt(hex.group(1), 16);
+                String ch = (code == 160) ? " " : new String(Character.toChars(code));
+                hex.appendReplacement(sb, Matcher.quoteReplacement(ch));
+            } catch (Exception ignored) {
+                hex.appendReplacement(sb, " ");
+            }
+        }
+        hex.appendTail(sb);
+        return sb.toString().replaceAll("\\s+", " ").trim();
+    }
+
     private String cleanHtml(String html) {
         if (html == null) return "";
-        return html.replaceAll("<[^>]*>", " ")
-                .replaceAll("&amp;", "&")
-                .replaceAll("&quot;", "\"")
-                .replaceAll("&#39;", "'")
-                .replaceAll("&lt;", "<")
-                .replaceAll("&gt;", ">")
-                .replaceAll("\\s+", " ")
-                .trim();
+        String noTags = html.replaceAll("<[^>]*>", " ");
+        return decodeHtmlEntities(noTags);
+    }
+
+    private String buildCleanNewsSummary(String htmlDesc, String mainTitle, String mainSource) {
+        if (htmlDesc == null || htmlDesc.isBlank()) return "";
+        Matcher liMatcher = LI_PATTERN.matcher(htmlDesc);
+        List<String> relatedItems = new ArrayList<>();
+        String normalizedMain = mainTitle != null ? mainTitle.trim().toLowerCase(Locale.ROOT) : "";
+
+        while (liMatcher.find()) {
+            String liHtml = liMatcher.group(1);
+            String outlet = "";
+            Matcher fontMatcher = FONT_SOURCE_PATTERN.matcher(liHtml);
+            if (fontMatcher.find()) {
+                outlet = cleanHtml(fontMatcher.group(1));
+                liHtml = fontMatcher.replaceFirst("");
+            }
+            String headline = cleanHtml(liHtml);
+            if (headline.isBlank()) continue;
+            // Skip repeating the primary headline itself if Google News echoes it as the first bullet
+            if (headline.equalsIgnoreCase(normalizedMain)
+                    || (!normalizedMain.isEmpty() && relatedItems.isEmpty() && headline.toLowerCase(Locale.ROOT).startsWith(normalizedMain))) {
+                continue;
+            }
+            if (!outlet.isBlank()) {
+                relatedItems.add(headline + " (" + outlet + ")");
+            } else {
+                relatedItems.add(headline);
+            }
+            if (relatedItems.size() >= 3) break;
+        }
+
+        if (!relatedItems.isEmpty()) {
+            return "Related coverage: " + String.join(" • ", relatedItems);
+        }
+
+        // Not a multi-bullet Google News list (or only echoed the primary headline)
+        String cleaned = cleanHtml(htmlDesc);
+        if (cleaned.isEmpty()) return "";
+        if (!normalizedMain.isEmpty() && cleaned.toLowerCase(Locale.ROOT).startsWith(normalizedMain)) {
+            String rest = cleaned.substring(Math.min(cleaned.length(), mainTitle.length())).trim();
+            if (rest.isEmpty() || (mainSource != null && rest.equalsIgnoreCase(mainSource.trim()))) {
+                return "Full report from " + (mainSource != null && !mainSource.isBlank() ? mainSource.trim() : "news desk") + ".";
+            }
+        }
+        return cleaned;
     }
 
     private String formatTimeAgo(String pubDateStr) {

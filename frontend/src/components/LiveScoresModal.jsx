@@ -4,7 +4,7 @@ import { INITIAL_MATCHES, LEAGUES } from '../utils/liveMatchesData';
 import { getRealFootballScores } from '../api/footballApi';
 import '../styles/liveScoresAndNews.css';
 
-export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live' }) {
+export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live', initialSearch = '', initialMatch = null }) {
   const [matches, setMatches] = useState(INITIAL_MATCHES);
   const [activeDateTab, setActiveDateTab] = useState('today'); // 'yesterday' | 'today' | 'tomorrow'
   const [liveOnly, setLiveOnly] = useState(initialFilter === 'live');
@@ -47,14 +47,20 @@ export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live
   useEffect(() => {
     if (isOpen) {
       document.body.classList.add('modal-open-lock');
-      if (initialFilter === 'live') {
+      if (initialMatch) {
+        setSelectedMatch(initialMatch);
+        setLiveOnly(false);
+      } else if (initialSearch) {
+        setSearchQuery(initialSearch);
+        setLiveOnly(false);
+      } else if (initialFilter === 'live') {
         setLiveOnly(true);
       }
       return () => {
         document.body.classList.remove('modal-open-lock');
       };
     }
-  }, [isOpen, initialFilter]);
+  }, [isOpen, initialFilter, initialSearch, initialMatch]);
 
   // Reset scroll to top when changing league, date, or filter
   useEffect(() => {

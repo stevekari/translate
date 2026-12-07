@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { getPosts, createPost, toggleLikePost, getPostComments, addComment, toggleLikeComment, deletePost } from '../api/postApi';
 import { startConversation, quickTranslate, getMyConversations, deleteConversationWithUser, sendMessageRest } from '../api/conversationApi';
@@ -31,6 +31,7 @@ import '../styles/community.css';
 export default function CommunityHome({ user }) {
   useRelativeTimeTick(30000);
   const navigate = useNavigate();
+  const location = useLocation();
   const { language: currentLang, languageOptions, t } = useLanguage();
   const { weather, formatTemp, openWeatherModal, tWeather } = useWeather();
 
@@ -39,7 +40,29 @@ export default function CommunityHome({ user }) {
   const hasLoadedLiveNewsRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [newsLoading, setNewsLoading] = useState(false);
-  const [filter, setFilter] = useState('all'); // 'all' | 'wall' | 'general' | 'video' | 'image' | 'news'
+  const [filter, setFilter] = useState(() => (location.state?.openNews ? 'news' : 'all')); // 'all' | 'wall' | 'general' | 'video' | 'image' | 'news'
+  const [pinnedNewsArticle, setPinnedNewsArticle] = useState(() => location.state?.newsArticle || null);
+  const [newsSearchQuery, setNewsSearchQuery] = useState(() => location.state?.newsQuery || '');
+
+  useEffect(() => {
+    if (location.state?.openNews || location.state?.newsArticle) {
+      setFilter('news');
+      if (location.state?.newsArticle) setPinnedNewsArticle(location.state.newsArticle);
+      setNewsSearchQuery(location.state?.newsQuery || '');
+    }
+  }, [location.state]);
+
+  useEffect(() => {
+    const handleOpenNewsEvent = (e) => {
+      const detail = e?.detail || {};
+      setFilter('news');
+      if (detail.article) setPinnedNewsArticle(detail.article);
+      setNewsSearchQuery(detail.query || '');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.addEventListener('giochat-open-news', handleOpenNewsEvent);
+    return () => window.removeEventListener('giochat-open-news', handleOpenNewsEvent);
+  }, []);
   const [showMobileLiveHub, setShowMobileLiveHub] = useState(false);
   const [showLiveScoresModal, setShowLiveScoresModal] = useState(false);
 
@@ -2026,7 +2049,15 @@ export default function CommunityHome({ user }) {
         )}
 
         {filter === 'news' ? (
-          <HomeNewsFeed user={user} />
+          <HomeNewsFeed
+            user={user}
+            pinnedArticle={pinnedNewsArticle}
+            initialNewsQuery={newsSearchQuery}
+            onClearPinnedArticle={() => {
+              setPinnedNewsArticle(null);
+              setNewsSearchQuery('');
+            }}
+          />
         ) : (
           <>
             {loading && posts.length === 0 ? (

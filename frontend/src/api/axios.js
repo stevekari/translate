@@ -17,7 +17,16 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     const status = error.response?.status;
-    if (status === 401 || (status === 403 && localStorage.getItem('token'))) {
+    const reqUrl = String(error.config?.url || '');
+    const isAuthOrPasswordCheck =
+      reqUrl.startsWith('/auth/') ||
+      reqUrl.startsWith('/api/auth/') ||
+      reqUrl.includes('/users/me/password') ||
+      (reqUrl.endsWith('/users/me') && error.config?.method?.toLowerCase() === 'delete');
+
+    // Only redirect to /login on genuine 401 token failures — never on 403 permission checks
+    // (such as viewing a non-friend's locked wall or conversation permission guards).
+    if (status === 401 && !isAuthOrPasswordCheck && localStorage.getItem('token')) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {

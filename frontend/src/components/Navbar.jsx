@@ -17,6 +17,9 @@ import LanguagePickerModal from './LanguagePickerModal';
 import { getLanguageInfo } from '../utils/languages';
 import { getRealFootballScores } from '../api/footballApi';
 import { useWeather } from '../contexts/WeatherContext';
+import GlobalSearchBar from './GlobalSearchBar';
+import UserProfileModal from './UserProfileModal';
+import { startConversation } from '../api/conversationApi';
 
 export default function Navbar({ user, onLogout, isChatOpen }) {
   const navigate = useNavigate();
@@ -28,7 +31,10 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
   const myStatus = useSelector((state) => state.presence?.myStatus || 'online');
   const conversations = useSelector((state) => state.chat?.conversations || {});
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [searchProfileUser, setSearchProfileUser] = useState(null);
+  const [scoreSearchInitial, setScoreSearchInitial] = useState({ query: '', match: null });
+  const [aiInitialQuestion, setAiInitialQuestion] = useState('');
   const [showQRModal, setShowQRModal] = useState(false);
   const [showVoiceTranslateModal, setShowVoiceTranslateModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
@@ -95,16 +101,9 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
     dispatch(setMyStatus(e.target.value));
   };
 
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate('/friends?search=' + encodeURIComponent(searchQuery.trim()));
-    }
-  };
-
   return (
     <nav className="navbar fb-navbar">
-      {/* 1. Left: Mobile User Avatar (X Style) + Logo + Desktop Search */}
+      {/* 1. Left: Mobile User Avatar (X Style) + Logo + Universal Global Search */}
       <div className="fb-nav-left">
         {user && (
           <button
@@ -129,17 +128,26 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
         </Link>
 
         {user && (
-          <form className="fb-search-form nav-desktop-only" onSubmit={handleSearchSubmit}>
-            <i className="fa-solid fa-magnifying-glass fb-search-icon" />
-            <input
-              type="text"
-              className="fb-search-input"
-              placeholder={t('search') || 'Search GioStex...'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search"
-            />
-          </form>
+          <GlobalSearchBar
+            user={user}
+            weather={weather}
+            formatTemp={formatTemp}
+            mobileOpen={mobileSearchOpen}
+            onCloseMobile={() => setMobileSearchOpen(false)}
+            onOpenWeather={openWeatherModal}
+            onOpenLiveScores={(q, match) => {
+              setScoreSearchInitial({ query: q || '', match: match || null });
+              setShowLiveScoresModal(true);
+            }}
+            onOpenGioAi={(q) => {
+              setAiInitialQuestion(q || '');
+              setShowAiModal(true);
+            }}
+            onOpenGlobalCommunity={() => setShowGlobalCommunityModal(true)}
+            onOpenVoiceTranslate={() => setShowVoiceTranslateModal(true)}
+            onOpenQR={() => setShowQRModal(true)}
+            onSelectUserProfile={(person) => setSearchProfileUser(person)}
+          />
         )}
       </div>
 
@@ -219,10 +227,23 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
       {/* 3. Facebook Right: Clean circular actions, Messenger, GioAI, Profile with Online status badge, Logout */}
       {user && (
         <div className="fb-nav-right">
+          <button
+            type="button"
+            onClick={() => setMobileSearchOpen((prev) => !prev)}
+            className={`fb-circle-btn fb-mobile-search-btn ${mobileSearchOpen ? 'active' : ''}`}
+            title="Search friends, news, scores & app"
+            aria-label="Open global search"
+          >
+            <i className="fa-solid fa-magnifying-glass" />
+          </button>
+
           {/* ⚽ Top Navbar Live Football Scores - reduced height, always visible */}
           <button
             type="button"
-            onClick={() => setShowLiveScoresModal(true)}
+            onClick={() => {
+              setScoreSearchInitial({ query: '', match: null });
+              setShowLiveScoresModal(true);
+            }}
             className={`top-navbar-livescore-btn ${showLiveScoresModal ? 'active' : ''}`}
             title={liveMatchesCount > 0 ? `⚽ ${liveMatchesCount} Matches Live - Click for Match Center` : '⚽ Live Football Scores - Click for Match Center'}
             aria-label="Live Football Scores"
@@ -348,7 +369,11 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
       {showAiModal && (
         <AiAssistantModal
           isOpen={showAiModal}
-          onClose={() => setShowAiModal(false)}
+          onClose={() => {
+            setShowAiModal(false);
+            setAiInitialQuestion('');
+          }}
+          initialQuestion={aiInitialQuestion}
           chatPartnerName={user?.displayName || 'GioStex'}
           preferredLanguage={user?.preferredLanguage || language || 'en'}
         />
@@ -356,8 +381,31 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
       {showLiveScoresModal && (
         <LiveScoresModal
           isOpen={showLiveScoresModal}
-          onClose={() => setShowLiveScoresModal(false)}
+          onClose={() => {
+            setShowLiveScoresModal(false);
+            setScoreSearchInitial({ query: '', match: null });
+          }}
           initialFilter={liveMatchesCount > 0 ? 'live' : 'all'}
+          initialSearch={scoreSearchInitial.query}
+          initialMatch={scoreSearchInitial.match}
+        />
+      )}
+      {searchProfileUser && (
+        <UserProfileModal
+          user={searchProfileUser}
+          userId={searchProfileUser.id || searchProfileUser.userId}
+          onClose={() => setSearchProfileUser(null)}
+          onStartCall={async (friend, type) => {
+            setSearchProfileUser(null);
+            try {
+              const res = await startConversation(friend.id || friend.userId);
+              if (res?.conversationId) {
+                navigate(`/chat/${res.conversationId}`, {
+                  state: { friend, startCallOnMount: type },
+                });
+              }
+            } catch {}
+          }}
         />
       )}
       {showMobileMenu && (

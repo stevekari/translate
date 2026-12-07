@@ -141,29 +141,38 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
     }
   }, [profile, activeUserIdProp, isOwnProfile, knownConv?.status, knownConv?.conversationId]);
 
+  const canViewWall = isOwnProfile || relationship.status === 'ACCEPTED' || knownConv?.status === 'ACCEPTED';
+
   useEffect(() => {
     const wallUserId = profile?.id || profile?.userId || activeUserIdProp;
     if (!wallUserId) return;
-    setWallLoading(true);
-    setWallLocked(false);
-    getUserPosts(wallUserId)
-      .then((posts) => {
-        setWallPosts(Array.isArray(posts) ? posts.filter((p) => !isReelPost(p)) : []);
-      })
-      .catch((err) => {
-        setWallPosts([]);
-        if (err?.response?.status === 403) {
-          setWallLocked(true);
-        }
-      })
-      .finally(() => setWallLoading(false));
+
+    if (canViewWall) {
+      setWallLoading(true);
+      setWallLocked(false);
+      getUserPosts(wallUserId)
+        .then((posts) => {
+          setWallPosts(Array.isArray(posts) ? posts.filter((p) => !isReelPost(p)) : []);
+        })
+        .catch((err) => {
+          setWallPosts([]);
+          if (err?.response?.status === 403) {
+            setWallLocked(true);
+          }
+        })
+        .finally(() => setWallLoading(false));
+    } else {
+      setWallPosts([]);
+      setWallLocked(true);
+      setWallLoading(false);
+    }
 
     setMutualLoading(true);
     getMutualFriends(wallUserId)
       .then((list) => setMutualFriends(Array.isArray(list) ? list : []))
       .catch(() => setMutualFriends([]))
       .finally(() => setMutualLoading(false));
-  }, [profile, activeUserIdProp]);
+  }, [profile, activeUserIdProp, canViewWall]);
 
   if (!profile && !loading) return null;
 

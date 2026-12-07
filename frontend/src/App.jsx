@@ -15,6 +15,7 @@ import { useIncomingCallNotifications } from './hooks/useIncomingCallNotificatio
 import IncomingCallPopup from './components/IncomingCallPopup';
 import TopNotificationToast from './components/TopNotificationToast';
 import WeatherModal from './components/WeatherModal';
+import ScrollToTopButton from './components/ScrollToTopButton';
 
 // Dynamic code splitting via React.lazy for high-performance chunking
 const Login = lazy(() => import('./pages/Login'));
@@ -127,6 +128,7 @@ export default function App() {
           </Suspense>
         </main>
         {isAuthenticated && !isChatOpen && <MobileBottomNav user={user} onLogout={logout} />}
+        {!isChatOpen && <ScrollToTopButton />}
         {!isChatOpen && <Footer />}
         {!isChatOpen && <PWAInstallPrompt />}
       </div>

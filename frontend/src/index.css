@@ -308,3 +308,42 @@ img.fb-avatar,
   font-weight: 700 !important;
   user-select: none !important;
 }
+
+/* Global Back-to-Top Arrow (Desktop & Mobile) */
+.gio-scroll-top-btn {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: linear-gradient(135deg, #1d9bf0, #0284c7);
+  color: #ffffff;
+  font-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 1050;
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.42);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.gio-scroll-top-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(29, 155, 240, 0.55);
+}
+
+.gio-scroll-top-btn:active {
+  transform: scale(0.94);
+}
+
+@media (max-width: 768px) {
+  .gio-scroll-top-btn {
+    right: 16px;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    width: 42px;
+    height: 42px;
+  }
+}

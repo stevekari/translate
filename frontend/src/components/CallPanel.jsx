@@ -27,6 +27,7 @@ export default function CallPanel({
   const [pipCorner, setPipCorner] = useState('top-right'); // 'top-right' | 'bottom-right' | 'top-left' | 'bottom-left'
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [hasRemoteLiveTrack, setHasRemoteLiveTrack] = useState(false);
+  const [hasRemoteVideoFrame, setHasRemoteVideoFrame] = useState(false);
 
   const remoteAudioRef = useRef(null);
   const mainVideoRef = useRef(null);
@@ -56,8 +57,11 @@ export default function CallPanel({
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Detect whether remoteStream has an active video track.
+  // Detect whether remoteStream has an active video track that is unmuted or producing frames.
   useEffect(() => {
+    if (!remoteStream || isRemoteVideoMuted) {
+      setHasRemoteVideoFrame(false);
+    }
     if (!remoteStream) {
       setHasRemoteLiveTrack(false);
       setHasRemoteVideo(false);
@@ -67,8 +71,14 @@ export default function CallPanel({
     const checkVideo = () => {
       const vTracks = remoteStream.getVideoTracks();
       const liveTrack = vTracks.some((track) => track.enabled && track.readyState === 'live');
+      if (!liveTrack) {
+        setHasRemoteVideoFrame(false);
+      }
+      const unmutedOrFramed = vTracks.some(
+        (track) => track.enabled && track.readyState === 'live' && (!track.muted || hasRemoteVideoFrame)
+      );
       setHasRemoteLiveTrack(liveTrack);
-      setHasRemoteVideo(!isRemoteVideoMuted && liveTrack);
+      setHasRemoteVideo(!isRemoteVideoMuted && (unmutedOrFramed || (liveTrack && hasRemoteVideoFrame)));
     };
 
     checkVideo();
@@ -91,7 +101,7 @@ export default function CallPanel({
         track.removeEventListener('ended', checkVideo);
       });
     };
-  }, [remoteStream, isRemoteVideoMuted]);
+  }, [remoteStream, isRemoteVideoMuted, hasRemoteVideoFrame]);
 
   // Keep remote audio track playing
   const attachRemoteAudio = useCallback(
@@ -125,10 +135,13 @@ export default function CallPanel({
   // Attach streams to main and PiP video elements based on isSwapped.
   // Keep video muted because remote audio is played separately by the audio element.
   const handleVideoElementReady = useCallback(
-    (e) => {
+    (e, isRemoteEl = false) => {
       const el = e?.currentTarget;
       if (!el) return;
       el.play().catch(() => {});
+      if (isRemoteEl && el.videoWidth > 0 && el.videoHeight > 0) {
+        setHasRemoteVideoFrame(true);
+      }
     },
     []
   );
@@ -278,11 +291,11 @@ export default function CallPanel({
             autoPlay
             playsInline
             muted
-            onLoadedMetadata={handleVideoElementReady}
-            onLoadedData={handleVideoElementReady}
-            onCanPlay={handleVideoElementReady}
-            onPlaying={handleVideoElementReady}
-            onResize={handleVideoElementReady}
+            onLoadedMetadata={(e) => handleVideoElementReady(e, !isSwapped)}
+            onLoadedData={(e) => handleVideoElementReady(e, !isSwapped)}
+            onCanPlay={(e) => handleVideoElementReady(e, !isSwapped)}
+            onPlaying={(e) => handleVideoElementReady(e, !isSwapped)}
+            onResize={(e) => handleVideoElementReady(e, !isSwapped)}
           />
         )}
 
@@ -334,11 +347,11 @@ export default function CallPanel({
               autoPlay
               playsInline
               muted
-              onLoadedMetadata={handleVideoElementReady}
-              onLoadedData={handleVideoElementReady}
-              onCanPlay={handleVideoElementReady}
-              onPlaying={handleVideoElementReady}
-              onResize={handleVideoElementReady}
+              onLoadedMetadata={(e) => handleVideoElementReady(e, isSwapped)}
+              onLoadedData={(e) => handleVideoElementReady(e, isSwapped)}
+              onCanPlay={(e) => handleVideoElementReady(e, isSwapped)}
+              onPlaying={(e) => handleVideoElementReady(e, isSwapped)}
+              onResize={(e) => handleVideoElementReady(e, isSwapped)}
             />
 
             {!isPipVideoActive && (

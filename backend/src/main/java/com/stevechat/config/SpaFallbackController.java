@@ -23,7 +23,6 @@ public class SpaFallbackController {
             "/friends",
             "/settings",
             "/calls",
-            "/calls/**",
             "/chat/**"
     })
     public String forwardSpa() {

@@ -108,11 +108,13 @@ public class CallController {
         if (!hasConfiguredTurn) {
             Map<String, Object> publicTurn = new LinkedHashMap<>();
             publicTurn.put("urls", List.of(
-                    "turn:openrelay.metered.ca:80",
-                    "turn:openrelay.metered.ca:80?transport=tcp",
-                    "turn:openrelay.metered.ca:443",
-                    "turn:openrelay.metered.ca:443?transport=tcp",
-                    "turns:openrelay.metered.ca:443?transport=tcp"
+                    "turn:standard.relay.metered.ca:80",
+                    "turn:standard.relay.metered.ca:80?transport=tcp",
+                    "turn:standard.relay.metered.ca:443",
+                    "turn:standard.relay.metered.ca:443?transport=tcp",
+                    "turns:standard.relay.metered.ca:443?transport=tcp",
+                    "turn:global.relay.metered.ca:80",
+                    "turns:global.relay.metered.ca:443?transport=tcp"
             ));
             publicTurn.put("username", "openrelayproject");
             publicTurn.put("credential", "openrelayproject");

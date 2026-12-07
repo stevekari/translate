@@ -48,7 +48,7 @@ The code expires after 10 minutes, can be requested once per minute for an email
 
 ## International voice and video calls
 
-WebRTC can connect directly when both users' networks allow it. For reliable calls between different countries, mobile carriers, and restrictive Wi-Fi networks, configure a public TURN relay before building the frontend. Use a managed TURN provider or run coturn on a server with a public IP.
+Calls use TURN relay candidates so they can connect across restrictive Wi-Fi networks and mobile carriers. This means calls require a reachable TURN server; the backend provides a public fallback, but configure a managed TURN provider or run coturn on a server with a public IP for reliable service.
 
 Configure TURN through the frontend build variables below or the backend provider settings documented in [backend/.env.example](./backend/.env.example). The client combines frontend and backend ICE servers; STUN-only servers cannot relay media when direct connections are blocked by a network.
 

@@ -59,15 +59,23 @@ async function fetchIceServersConfig() {
       });
     }
 
-    // 2. Fetch backend dynamic ICE/TURN servers (Cloudflare / Metered / Coturn HMAC / OpenRelay fallback)
+    // 2. Fetch backend dynamic ICE/TURN servers (Cloudflare / Metered / Coturn HMAC / Metered OpenRelay fallback)
     try {
       const timeoutPromise = new Promise((_, reject) =>
         setTimeout(() => reject(new Error('ICE config timeout')), 5000)
       );
-      const res = await Promise.race([
-        api.get('/calls/ice-servers').catch(() => api.get('/api/calls/ice-servers')),
-        timeoutPromise,
-      ]);
+      const fetchJsonIceServers = async () => {
+        for (const endpoint of ['/api/calls/ice-servers', '/calls/ice-servers']) {
+          try {
+            const candidateRes = await api.get(endpoint);
+            if (Array.isArray(candidateRes?.data?.iceServers)) {
+              return candidateRes;
+            }
+          } catch (_) {}
+        }
+        return null;
+      };
+      const res = await Promise.race([fetchJsonIceServers(), timeoutPromise]);
       const backendServers = res?.data?.iceServers;
       if (Array.isArray(backendServers) && backendServers.length > 0) {
         const mergedServers = mergeIceServers(backendServers, servers);
@@ -569,8 +577,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           iceRestartTimerRef.current = window.setTimeout(() => {
             iceRestartTimerRef.current = null;
             if (peerRef.current === peer && peer.iceConnectionState === 'checking') {
-              log('ICE still checking across networks after 7s, requesting ICE restart with relay candidates');
-              setError('Still connecting. A TURN relay is needed for some network connections.');
+              log('ICE still checking across networks after 7s, requesting ICE restart');
               requestIceRestart();
             }
           }, 7000);
@@ -588,7 +595,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         }, 3500);
       } else if (state === 'failed') {
         log('ICE failed, requesting ICE restart');
-        setError('Network connection failed. Trying to reconnect through the TURN relay...');
+        setError('Retrying connection across networks...');
         requestIceRestart();
       }
     };

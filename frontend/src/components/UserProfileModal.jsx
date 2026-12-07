@@ -560,25 +560,12 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
               <i className="fa-solid fa-xmark"></i>
               <span>Cancel</span>
             </button>
-            {relationship.conversationId && (
-              <button
-                type="button"
-                className="profile-fb-btn primary"
-                onClick={() => {
-                  onClose();
-                  navigate(`/chat/${relationship.conversationId}`, { state: { friend: profile } });
-                }}
-              >
-                <i className="fa-solid fa-comments"></i>
-                <span>Chat</span>
-              </button>
-            )}
           </div>
-          <span className="profile-pending-hint">Waiting for @{username} to respond</span>
+          <span className="profile-pending-hint">Waiting for @{username} to accept in their Friends list before messaging</span>
         </div>
       )}
 
-      {/* STATE 4: NOT FRIENDS (Facebook-style clean Add Friend + Message) */}
+      {/* STATE 4: NOT FRIENDS (Add Friend only — messaging unlocks once accepted) */}
       {(isNone || isDeclined) && !isOwnProfile && (
         <div className="profile-actions-row">
           <button
@@ -589,14 +576,6 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
           >
             <i className="fa-solid fa-user-plus"></i>
             <span>Add Friend</span>
-          </button>
-          <button
-            type="button"
-            className="profile-fb-btn secondary"
-            onClick={handleSendMessage}
-          >
-            <i className="fa-solid fa-comment-dots"></i>
-            <span>Message</span>
           </button>
         </div>
       )}

@@ -291,33 +291,39 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
     }
   }, [location.search]);
 
-  // Load all users when on 'users' tab
+  // Load only users with an accepted friendship when on 'users' (Community Management) tab
   const loadAllUsers = async () => {
     setUsersLoading(true);
     setManageUserStatus(null);
     try {
-      const list = await getAllUsers();
-      if (Array.isArray(list)) {
-        // Deduplicate by username (case-insensitive) and id
-        const seenUsernames = new Set();
-        const seenIds = new Set();
-        const unique = [];
-        for (const u of list) {
-          if (!u || !u.id) continue;
-          const uLower = (u.username || '').trim().toLowerCase();
-          if (seenIds.has(u.id) || (uLower && seenUsernames.has(uLower))) {
-            continue;
-          }
-          seenIds.add(u.id);
-          if (uLower) seenUsernames.add(uLower);
-          unique.push(u);
+      const [usersRes, convsRes] = await Promise.all([
+        getAllUsers().catch(() => []),
+        getMyConversations().catch(() => []),
+      ]);
+      const acceptedFriendIds = new Set(
+        (Array.isArray(convsRes) ? convsRes : [])
+          .filter((c) => c && String(c.status || '').toUpperCase() === 'ACCEPTED' && c.otherUser && !isFriendDeleted(c.otherUser))
+          .map((c) => String(c.otherUser.id || c.otherUser.userId))
+      );
+
+      const sourceList = Array.isArray(usersRes) ? usersRes : [];
+      const seenUsernames = new Set();
+      const seenIds = new Set();
+      const unique = [];
+      for (const u of sourceList) {
+        if (!u || !u.id || !acceptedFriendIds.has(String(u.id))) continue;
+        const uLower = (u.username || '').trim().toLowerCase();
+        if (seenIds.has(u.id) || (uLower && seenUsernames.has(uLower))) {
+          continue;
         }
-        setAllUsersList(unique);
-      } else {
-        setAllUsersList([]);
+        seenIds.add(u.id);
+        if (uLower) seenUsernames.add(uLower);
+        unique.push(u);
       }
+      setAllUsersList(unique);
     } catch (err) {
       console.error('Error loading users:', err);
+      setAllUsersList([]);
     } finally {
       setUsersLoading(false);
     }
@@ -734,7 +740,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
     {
       id: 'users',
       title: 'Community Management',
-      subtitle: 'Clean inactive accounts & duplicates',
+      subtitle: 'Manage your connected friends & contacts',
       icon: 'fa-solid fa-users-gear',
       badgeClass: 'fb-nav-teal',
     },
@@ -1971,9 +1977,9 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
           <div className="settings-card manage-users-card">
             <div className="manage-users-header">
               <div>
-                <h1>Clean & Manage Users</h1>
+                <h1>Community Management</h1>
                 <p className="settings-sub">
-                  Permanently delete inactive, test, or unexisting user accounts to keep your contacts list clean.
+                  Only your accepted friends appear here. People who just joined without a friendship with you are never shown.
                 </p>
               </div>
               <div className="manage-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -2017,7 +2023,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
             <div className="manage-users-stats-row">
               <div className="manage-stat-box">
                 <span className="stat-num">{allUsersList.length}</span>
-                <span className="stat-lbl">Registered Accounts</span>
+                <span className="stat-lbl">Connected Friends</span>
               </div>
               <div className="manage-stat-box">
                 <span className="stat-num" style={{ color: '#10b981' }}>
@@ -2091,9 +2097,13 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                 </div>
               ) : filteredManageUsers.length === 0 ? (
                 <div className="manage-empty-state">
-                  <i className="fa-solid fa-user-slash"></i>
-                  <h4>No matching accounts found</h4>
-                  <p>Try clearing your search query or switching filters.</p>
+                  <i className="fa-solid fa-user-group"></i>
+                  <h4>{allUsersList.length === 0 ? 'No friends connected yet' : 'No matching friends found'}</h4>
+                  <p>
+                    {allUsersList.length === 0
+                      ? 'Only people you have an accepted friendship with appear in Community Management.'
+                      : 'Try clearing your search query or switching filters.'}
+                  </p>
                 </div>
               ) : (
                 filteredManageUsers.map((u) => {

@@ -7,7 +7,7 @@ import UserProfileModal from "../components/UserProfileModal";
 import FriendContextMenu from "../components/FriendContextMenu";
 import WhatsAppDeleteModal from "../components/WhatsAppDeleteModal";
 import { isFriendDeleted, markFriendAsDeleted, unmarkFriendDeleted } from "../utils/deletedFriends";
-import { getMessagePreview } from "../utils/messageContent";
+import { getMessagePreview, parseMessageContent } from "../utils/messageContent";
 import { resolveAvatarUrl, handleAvatarError } from "../utils/avatarUrl";
 import { getUserActivitySummary, parseDateSafe, useRelativeTimeTick } from "../utils/timeAgo";
 import { useLanguage } from '../contexts/LanguageContext';
@@ -237,15 +237,21 @@ export default function FriendsList() {
     return sortedConversations.filter((c) => c.status === 'ACCEPTED');
   }, [sortedConversations]);
 
-  // Only friends we have already chatted with before (has previous message)
+  const isRealChatMessage = useCallback((rawContent) => {
+    if (!rawContent || !String(rawContent).trim()) return false;
+    return parseMessageContent(String(rawContent)).type !== 'call';
+  }, []);
+
+  // Only friends we have already chatted with before (has previous real message, excluding call logs)
   const chattedFriendsConversations = useMemo(() => {
     return mutualFriendsConversations.filter((c) => {
       const live = liveConversations[c.conversationId];
       const msg = live?.lastMessage ?? c.lastMessage;
-      const hasLocalMessages = Array.isArray(live?.messages) && live.messages.length > 0;
-      return hasLocalMessages || Boolean(msg && String(msg).trim().length > 0);
+      const hasRealLocalMessages =
+        Array.isArray(live?.messages) && live.messages.some((m) => isRealChatMessage(m?.content));
+      return hasRealLocalMessages || isRealChatMessage(msg);
     });
-  }, [mutualFriendsConversations, liveConversations]);
+  }, [mutualFriendsConversations, liveConversations, isRealChatMessage]);
 
   // Messenger-style Active Friends horizontal rail (online friends first)
   const messengerRailFriends = useMemo(() => {
@@ -355,9 +361,11 @@ export default function FriendsList() {
         <div className="messenger-sidebar-header">
           <h2>
             {friendTab === 'chats' ? t('chats') : t('friends')}{' '}
-            <span className="friends-count">
-              ({friendTab === 'chats' ? chattedFriendsConversations.length : t('friendsCount', { count: mutualFriendsConversations.length })})
-            </span>
+            {friendTab !== 'chats' && (
+              <span className="friends-count">
+                ({t('friendsCount', { count: mutualFriendsConversations.length })})
+              </span>
+            )}
           </h2>
           {mutualFriendsConversations.length > 0 && (
             <span className="messenger-online-pill" title="Friends currently active">
@@ -426,7 +434,7 @@ export default function FriendsList() {
             onClick={() => setFriendTab('chats')}
           >
             <i className="fa-solid fa-comments" />
-            <span>{t('chats')} ({chattedFriendsConversations.length})</span>
+            <span>{t('chats')}</span>
           </button>
           <button
             type="button"
@@ -638,35 +646,6 @@ export default function FriendsList() {
         {/* 3. Chats Tab View (ONLY friends we already chatted before -> direct message on tap) */}
         {friendTab === 'chats' && (
           <>
-            {incomingRequests.length > 0 && (
-              <div
-                className="fb-request-card"
-                style={{
-                  background: 'rgba(24, 119, 242, 0.08)',
-                  borderColor: 'rgba(24, 119, 242, 0.25)',
-                  cursor: 'pointer',
-                  marginBottom: '12px'
-                }}
-                onClick={() => setFriendTab('requests')}
-              >
-                <div className="fb-request-avatar-wrap" style={{ width: '42px', height: '42px' }}>
-                  <img
-                    src={resolveAvatarUrl(incomingRequests[0].otherUser?.avatarUrl, incomingRequests[0].otherUser?.displayName || incomingRequests[0].otherUser?.username)}
-                    alt="Incoming"
-                    className="fb-request-avatar"
-                    onError={(e) => handleAvatarError(e, incomingRequests[0].otherUser?.displayName || incomingRequests[0].otherUser?.username)}
-                  />
-                </div>
-                <div className="fb-request-body">
-                  <strong className="fb-request-name" style={{ fontSize: '0.9rem' }}>
-                    {incomingRequests[0].otherUser?.displayName || incomingRequests[0].otherUser?.username} {incomingRequests.length > 1 ? `and ${incomingRequests.length - 1} others` : ''} sent you a request
-                  </strong>
-                  <span className="fb-request-meta-text">Tap to review requests ({incomingRequests.length})</span>
-                </div>
-                <i className="fa-solid fa-chevron-right" style={{ color: '#1877f2', fontSize: '0.9rem' }} />
-              </div>
-            )}
-
             {chattedFriendsConversations.length === 0 ? (
               <div className="no-chats-box">
                 <i className="fa-solid fa-comments no-chats-icon" />

@@ -460,20 +460,28 @@ public class ConversationController {
                     User other = userRepository.findById(otherId).orElse(null);
                     UserDto otherDto = other != null ? new UserDto(other) : null;
 
-                    Message last = messageRepository
-                            .findTopByConversationIdOrderByTimestampDesc(conv.getId())
-                            .orElse(null);
+                    List<Message> convMessages = messageRepository.findByConversationIdOrderByTimestampAsc(conv.getId());
+                    Message lastReal = null;
+                    for (int i = convMessages.size() - 1; i >= 0; i--) {
+                        Message candidate = convMessages.get(i);
+                        String content = candidate.getContent();
+                        if (content != null && content.contains("\"type\":\"call\"")) {
+                            continue;
+                        }
+                        lastReal = candidate;
+                        break;
+                    }
 
                     String lastContent = null;
-                    if (last != null) {
-                        lastContent = last.getIsDeleted() ? "This message was deleted" : last.getContent();
+                    if (lastReal != null) {
+                        lastContent = lastReal.getIsDeleted() ? "This message was deleted" : lastReal.getContent();
                     }
 
                     return new ConversationDto(
                             conv.getId(),
                             otherDto,
                             lastContent,
-                            last != null ? last.getTimestamp() : conv.getCreatedAt(),
+                            lastReal != null ? lastReal.getTimestamp() : conv.getCreatedAt(),
                             conv.getStatus() != null ? conv.getStatus() : "ACCEPTED",
                             conv.getInitiatorId()
                     );

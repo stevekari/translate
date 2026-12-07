@@ -44,12 +44,14 @@ export default function GlobalCommunityModal({ isOpen, onClose, user }) {
 
         if (Array.isArray(convs)) {
           for (const c of convs) {
+            if (!c || String(c.status || '').toUpperCase() !== 'ACCEPTED') continue;
             const participants = c.participants || [];
-            const other = participants.find((p) => String(p.id || p.userId) !== String(currentUserId));
-            if (other && !seen.has(other.id || other.userId)) {
-              seen.add(other.id || other.userId);
+            const other = c.otherUser || participants.find((p) => String(p.id || p.userId) !== String(currentUserId));
+            const otherId = other?.id || other?.userId;
+            if (other && otherId && String(otherId) !== String(currentUserId) && !seen.has(otherId)) {
+              seen.add(otherId);
               list.push({
-                id: other.id || other.userId,
+                id: otherId,
                 username: other.username,
                 displayName: other.displayName || other.username,
                 avatarUrl: other.avatarUrl,

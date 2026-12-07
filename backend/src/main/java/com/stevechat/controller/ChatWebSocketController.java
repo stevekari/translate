@@ -79,22 +79,9 @@ public class ChatWebSocketController {
             throw new RuntimeException("You have blocked this user. Unblock them to send messages.");
         }
 
-        if ("DECLINED".equalsIgnoreCase(conv.getStatus())) {
-            throw new RuntimeException("Conversation was declined");
-        }
-
-        // If recipient sends a message while status is PENDING, auto-accept
-        if ("PENDING".equalsIgnoreCase(conv.getStatus()) && conv.getInitiatorId() != null
-                && !conv.getInitiatorId().equals(senderId)) {
-            conv.setStatus("ACCEPTED");
-            conversationRepository.save(conv);
-            Map<String, Object> event = new HashMap<>();
-            event.put("type", "CONVERSATION_ACCEPTED");
-            event.put("conversationId", conv.getId());
-            event.put("status", "ACCEPTED");
-            messagingTemplate.convertAndSend("/topic/conversation." + conv.getId(), event);
-            messagingTemplate.convertAndSend("/topic/user." + conv.getUserAId() + ".conversations", event);
-            messagingTemplate.convertAndSend("/topic/user." + conv.getUserBId() + ".conversations", event);
+        String status = conv.getStatus() != null ? conv.getStatus() : "ACCEPTED";
+        if (!"ACCEPTED".equalsIgnoreCase(status)) {
+            throw new RuntimeException("You can only send messages after the friend request is accepted.");
         }
 
         Message message = new Message(

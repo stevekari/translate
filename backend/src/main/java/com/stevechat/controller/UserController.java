@@ -82,7 +82,28 @@ public class UserController {
     @GetMapping("/all")
     public List<UserDto> getAllExceptSelf(Authentication auth) {
         User me = currentUser(auth);
-        return userRepository.findByIdNot(me.getId())
+        List<Conversation> myConversations = conversationRepository.findByUserAIdOrUserBId(me.getId(), me.getId());
+        java.util.Set<Long> acceptedFriendIds = new java.util.LinkedHashSet<>();
+
+        for (Conversation c : myConversations) {
+            if (c == null || !"ACCEPTED".equalsIgnoreCase(c.getStatus())) {
+                continue;
+            }
+            Long friendId = me.getId().equals(c.getUserAId()) ? c.getUserBId() : c.getUserAId();
+            if (friendId == null || friendId.equals(me.getId())) {
+                continue;
+            }
+            if (!blockedUserRepository.existsByBlockerIdAndBlockedId(me.getId(), friendId) &&
+                    !blockedUserRepository.existsByBlockerIdAndBlockedId(friendId, me.getId())) {
+                acceptedFriendIds.add(friendId);
+            }
+        }
+
+        if (acceptedFriendIds.isEmpty()) {
+            return List.of();
+        }
+
+        return userRepository.findAllById(acceptedFriendIds)
                 .stream()
                 .map(UserDto::new)
                 .toList();

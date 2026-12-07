@@ -21,7 +21,7 @@ import FriendContextMenu from '../components/FriendContextMenu';
 import WhatsAppDeleteModal from '../components/WhatsAppDeleteModal';
 import LanguagePickerModal from '../components/LanguagePickerModal';
 import { getLanguageInfo } from '../utils/languages';
-import { getMessagePreview } from '../utils/messageContent';
+import { getMessagePreview, parseMessageContent } from '../utils/messageContent';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
 import { formatTimeAgo, formatLastSeenText, getUserActivitySummary, useRelativeTimeTick } from '../utils/timeAgo';
 import { isFriendDeleted, markFriendAsDeleted, unmarkFriendDeleted } from '../utils/deletedFriends';
@@ -74,36 +74,7 @@ export default function Chat({ currentUserId, currentUser }) {
   const [friend, setFriend] = useState(selectedFriend ?? null);
   const [loading, setLoading] = useState(true);
   const [sidebarLoading, setSidebarLoading] = useState(true);
-  const callSignalQueueRef = useRef([]);
-  const signalDrainingRef = useRef(false);
   const [callSignal, setCallSignal] = useState(location.state?.incomingCall ?? null);
-
-  useEffect(() => {
-    if (location.state?.incomingCall?.callId) {
-      setCallSignal(location.state.incomingCall);
-    }
-  }, [location.state?.incomingCall]);
-
-  const handleIncomingCallSignal = useCallback((signal) => {
-    if (!signal) return;
-    const stampedSignal = { ...signal, _seq: `${Date.now()}-${Math.random()}` };
-    if (!signalDrainingRef.current) {
-      signalDrainingRef.current = true;
-      setCallSignal(stampedSignal);
-    } else {
-      callSignalQueueRef.current.push(stampedSignal);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (callSignalQueueRef.current.length > 0) {
-      const nextSignal = callSignalQueueRef.current.shift();
-      signalDrainingRef.current = true;
-      setCallSignal(nextSignal);
-    } else {
-      signalDrainingRef.current = false;
-    }
-  }, [callSignal]);
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingMessage, setEditingMessage] = useState(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState(null);
@@ -337,9 +308,10 @@ export default function Chat({ currentUserId, currentUser }) {
       const otherId = c.otherUser.id || c.otherUser.userId;
       if (otherId && effectiveCurrentUserId && String(otherId) === String(effectiveCurrentUserId)) return false;
       if (c.otherUser.username && currentUser?.username && c.otherUser.username.trim().toLowerCase() === currentUser.username.trim().toLowerCase()) return false;
-      const isCurrent = String(c.conversationId) === String(conversationId);
-      const hasChatted = Boolean(c.lastMessage && String(c.lastMessage).trim().length > 0);
-      return isCurrent || (c.status === 'ACCEPTED' && hasChatted);
+      if (c.status !== 'ACCEPTED') return false;
+      const msgText = c.lastMessage ? String(c.lastMessage).trim() : '';
+      if (!msgText) return false;
+      return parseMessageContent(msgText).type !== 'call';
     }
   );
 
@@ -468,11 +440,12 @@ export default function Chat({ currentUserId, currentUser }) {
     sendDelete,
     sendReaction,
     sendCallSignal,
-  } = useWebSocket(conversationId, handleIncoming, handleIncomingCallSignal, handleReceipt);
+  } = useWebSocket(conversationId, handleIncoming, setCallSignal, handleReceipt);
 
 
   const handleSend = useCallback(
     (content, replyToId, replyToSenderName, replyToContent) => {
+      if (conversationStatus !== 'ACCEPTED') return;
       sendMessage(content, replyToId, replyToSenderName, replyToContent);
       setConversations((prev) => {
         const list = Array.isArray(prev) ? prev : [];
@@ -489,7 +462,7 @@ export default function Chat({ currentUserId, currentUser }) {
         return sortConversations(updated);
       });
     },
-    [conversationId, sendMessage]
+    [conversationId, conversationStatus, sendMessage]
   );
 
   const handleAiSendDirectly = useCallback((text) => {
@@ -893,11 +866,6 @@ export default function Chat({ currentUserId, currentUser }) {
                   aria-label="Back to chats"
                 >
                   <i className="fa-solid fa-chevron-left" />
-                  {otherUnreadTotal > 0 && (
-                    <span className="fb-back-unread-badge">
-                      {otherUnreadTotal > 99 ? '99+' : otherUnreadTotal}
-                    </span>
-                  )}
                 </button>
                 <div
                   className="friend-avatar-wrap clickable"
@@ -1131,7 +1099,7 @@ export default function Chat({ currentUserId, currentUser }) {
                 </div>
               )}
 
-              {isDeclined && (
+        {isDeclined && (
                 <div className="person-hero-status declined">
                   <div className="hero-status-tag">
                     <i className="fa-solid fa-user-plus"></i> Not Connected Yet
@@ -1272,6 +1240,15 @@ export default function Chat({ currentUserId, currentUser }) {
           </div>
         )}
 
+        {isPending && !isRecipient && (
+          <div className="chat-request-bar declined-request" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <i className="fa-solid fa-user-clock" style={{ color: '#1877f2' }}></i>
+            <div className="chat-request-info">
+              <span>Friend request pending. You can send messages once {friendDisplayName} accepts your request in their Friends list.</span>
+            </div>
+          </div>
+        )}
+
         {isDeclined && (
           <div className="chat-request-bar declined-request" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1310,21 +1287,15 @@ export default function Chat({ currentUserId, currentUser }) {
           isRinging={call.isRinging}
           localStream={call.localStream}
           remoteStream={call.remoteStream}
-          remoteMediaVersion={call.remoteMediaVersion}
           error={call.error}
           friend={friend}
           currentUser={currentUser}
           isMutedAudio={call.isMutedAudio}
           isMutedVideo={call.isMutedVideo}
-          remoteVideoEnabled={call.remoteVideoEnabled}
           facingMode={call.facingMode}
-          isFlippingCamera={call.isFlippingCamera}
-          iceState={call.iceState}
-          hasTurn={call.hasTurn}
           toggleMuteAudio={call.toggleMuteAudio}
           toggleMuteVideo={call.toggleMuteVideo}
           switchCamera={call.switchCamera}
-          onRetryIce={call.retryConnection}
           onAccept={call.acceptCall}
           onEnd={call.callState === 'incoming' ? call.rejectCall : call.endCall}
         />
@@ -1368,10 +1339,12 @@ export default function Chat({ currentUserId, currentUser }) {
             editingMessage={editingMessage}
             onSaveEdit={handleSaveEdit}
             onCancelEdit={() => setEditingMessage(null)}
-            disabled={!isAccepted && isRecipient ? true : isDeclined ? true : false}
+            disabled={!isAccepted}
             disabledPlaceholder={
               isRecipient
-                ? 'Accept chat request to send messages...'
+                ? 'Accept friend request in Friends list to send messages...'
+                : isPending
+                ? 'Waiting for friend request acceptance...'
                 : isDeclined
                 ? 'Chat request was declined'
                 : ''

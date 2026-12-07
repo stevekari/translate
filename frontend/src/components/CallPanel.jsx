@@ -1,18 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import { resolveAvatarUrl, handleAvatarError, getInitials } from '../utils/avatarUrl';
-
-function applyMobileVideoAttrs(el) {
-  if (!el) return;
-  el.defaultMuted = true;
-  el.muted = true;
-  el.playsInline = true;
-  el.setAttribute('muted', '');
-  el.setAttribute('playsinline', '');
-  el.setAttribute('webkit-playsinline', '');
-  el.setAttribute('autoplay', '');
-}
 
 export default function CallPanel({
   callState,
@@ -20,66 +8,34 @@ export default function CallPanel({
   isRinging,
   localStream,
   remoteStream,
-  remoteMediaVersion = 0,
   error,
   friend,
   currentUser,
   isMutedAudio = false,
   isMutedVideo = false,
-  remoteVideoEnabled = true,
   facingMode = 'user',
-  isFlippingCamera = false,
-  iceState = 'new',
-  hasTurn = true,
   toggleMuteAudio,
   toggleMuteVideo,
   switchCamera,
-  onRetryIce,
   onAccept,
   onEnd,
 }) {
   const { t } = useLanguage();
   const [durationSec, setDurationSec] = useState(0);
-  const [viewMode, setViewMode] = useState('pip'); // 'pip' (Receiver Big + Caller Top Corner) | 'dual' (50/50 Dual View)
-  const [videoFit, setVideoFit] = useState('cover'); // 'cover' | 'contain'
-  const [isSwapped, setIsSwapped] = useState(false); // false => Receiver in Big/Primary, Caller in Top Corner/Secondary
+  const [isSwapped, setIsSwapped] = useState(false);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
-  const [remoteHasFrames, setRemoteHasFrames] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
-  const [controlsHidden, setControlsHidden] = useState(false);
-  const [isSpeakerMuted, setIsSpeakerMuted] = useState(false);
-  const [videoEffect, setVideoEffect] = useState('none'); // 'none' | 'bright' | 'warm'
-  const [showReactionsBar, setShowReactionsBar] = useState(false);
-  const [floatingReaction, setFloatingReaction] = useState(null);
-  const [pipCorner, setPipCorner] = useState('top-right');
-  const [showSlowIceHint, setShowSlowIceHint] = useState(false);
 
   const remoteAudioRef = useRef(null);
-  const remoteVideoRef = useRef(null);
-  const localVideoRef = useRef(null);
-  const miniVideoRef = useRef(null);
-  const dragStartRef = useRef(null);
+  const mainVideoRef = useRef(null);
+  const pipVideoRef = useRef(null);
 
   const connected = callState === 'connected';
   const incoming = callState === 'incoming';
   const calling = callState === 'calling';
+  const connecting = callState === 'connecting';
   const videoCall = callType === 'video';
 
-  useEffect(() => {
-    if (callState === 'idle') {
-      setViewMode('pip');
-      setVideoFit('cover');
-      setIsSwapped(false);
-      setIsMinimized(false);
-      setControlsHidden(false);
-      setShowReactionsBar(false);
-      setFloatingReaction(null);
-      setDurationSec(0);
-      setShowSlowIceHint(false);
-      setRemoteHasFrames(false);
-    }
-  }, [callState]);
-
+  // Call duration timer
   useEffect(() => {
     if (!connected) {
       setDurationSec(0);
@@ -91,45 +47,23 @@ export default function CallPanel({
     return () => clearInterval(timer);
   }, [connected]);
 
-  useEffect(() => {
-    if (
-      callState === 'connecting' ||
-      iceState === 'checking' ||
-      iceState === 'disconnected' ||
-      iceState === 'failed' ||
-      (connected && videoCall && !remoteHasFrames)
-    ) {
-      const timer = window.setTimeout(() => setShowSlowIceHint(true), 5000);
-      return () => window.clearTimeout(timer);
-    }
-    setShowSlowIceHint(false);
-    return undefined;
-  }, [callState, iceState, connected, videoCall, remoteHasFrames]);
-
   const formatDuration = (seconds) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Detect live video track in remoteStream & re-evaluate when remoteMediaVersion changes
+  // Detect whether remoteStream has an active video track
   useEffect(() => {
     if (!remoteStream) {
       setHasRemoteVideo(false);
-      setRemoteHasFrames(false);
       return undefined;
     }
 
     const checkVideo = () => {
       const vTracks = remoteStream.getVideoTracks();
-      const liveTrack = vTracks.some((track) => track.enabled !== false && track.readyState === 'live');
-      const enabled = liveTrack && remoteVideoEnabled !== false;
-      setHasRemoteVideo(enabled);
-      if (!enabled) {
-        setRemoteHasFrames(false);
-      } else if (remoteVideoRef.current && (remoteVideoRef.current.videoWidth > 0 || remoteVideoRef.current.readyState >= 2)) {
-        setRemoteHasFrames(true);
-      }
+      const active = vTracks.some((t) => t.enabled && t.readyState === 'live' && !t.muted);
+      setHasRemoteVideo(active);
     };
 
     checkVideo();
@@ -152,274 +86,112 @@ export default function CallPanel({
         track.removeEventListener('ended', checkVideo);
       });
     };
-  }, [remoteStream, remoteMediaVersion, remoteVideoEnabled]);
+  }, [remoteStream]);
 
+  // Keep remote audio track playing
   const attachRemoteAudio = useCallback(
     (node) => {
       remoteAudioRef.current = node;
       if (node && remoteStream) {
-        node.muted = isSpeakerMuted;
-        node.playsInline = true;
-        if (node.srcObject !== remoteStream) {
-          node.srcObject = remoteStream;
-        }
+        node.srcObject = remoteStream;
         node.play().catch(() => {});
       }
     },
-    [remoteStream, remoteMediaVersion, isSpeakerMuted]
+    [remoteStream]
   );
 
   useEffect(() => {
     if (remoteAudioRef.current && remoteStream) {
-      remoteAudioRef.current.muted = isSpeakerMuted;
-      if (remoteAudioRef.current.srcObject !== remoteStream) {
-        remoteAudioRef.current.srcObject = remoteStream;
-      }
+      remoteAudioRef.current.srcObject = remoteStream;
       remoteAudioRef.current.play().catch(() => {});
     }
-  }, [remoteStream, remoteMediaVersion, isSpeakerMuted]);
+  }, [remoteStream]);
+
+  // Attach streams to main and PiP video elements based on isSwapped
+  // Keep video muted because remote audio is played separately by the audio element.
+  useEffect(() => {
+    const mainStream = isSwapped ? localStream : remoteStream;
+    const pipStream = isSwapped ? remoteStream : localStream;
+
+    if (mainVideoRef.current) {
+      mainVideoRef.current.muted = true;
+      mainVideoRef.current.playsInline = true;
+      if (mainStream) {
+        if (mainVideoRef.current.srcObject !== mainStream) {
+          mainVideoRef.current.srcObject = mainStream;
+        }
+        mainVideoRef.current.play().catch(() => {});
+      } else {
+        mainVideoRef.current.srcObject = null;
+      }
+    }
+
+    if (pipVideoRef.current) {
+      pipVideoRef.current.muted = true;
+      pipVideoRef.current.playsInline = true;
+      if (pipStream) {
+        if (pipVideoRef.current.srcObject !== pipStream) {
+          pipVideoRef.current.srcObject = pipStream;
+        }
+        pipVideoRef.current.play().catch(() => {});
+      } else {
+        pipVideoRef.current.srcObject = null;
+      }
+    }
+  }, [isSwapped, localStream, remoteStream]);
+
+  // Keyboard answering when call is incoming
+  useEffect(() => {
+    if (!incoming) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        onAccept?.();
+      } else if (e.key === 'Escape' || e.key === 'd' || e.key === 'D') {
+        e.preventDefault();
+        onEnd?.();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [incoming, onAccept, onEnd]);
+
+  if (callState === 'idle') return null;
+
+  const friendAvatarSrc = resolveAvatarUrl(friend?.avatarUrl, friend?.username);
+  const friendDisplayName = friend?.displayName || friend?.username || 'Friend';
+
+  const myAvatarSrc = resolveAvatarUrl(currentUser?.avatarUrl, currentUser?.username);
+  const myDisplayName = currentUser?.displayName || currentUser?.username || 'You';
+
+  // Which user is currently in the big main view
+  const bigPersonAvatar = isSwapped ? myAvatarSrc : friendAvatarSrc;
+  const bigPersonName = isSwapped ? myDisplayName : friendDisplayName;
+
+  // Which user is currently in the small PiP view
+  const pipPersonAvatar = isSwapped ? friendAvatarSrc : myAvatarSrc;
+  const pipPersonName = isSwapped ? friendDisplayName : myDisplayName;
 
   const hasLocalVideo = Boolean(
     localStream &&
     localStream.getVideoTracks().some((t) => t.enabled && t.readyState === 'live') &&
     !isMutedVideo
   );
+  const hasLocalVideoTrack = Boolean(
+    localStream?.getVideoTracks().some((track) => track.readyState === 'live')
+  );
+
+  const isMainVideoActive = isSwapped ? hasLocalVideo : Boolean(connected && hasRemoteVideo);
+  const isPipVideoActive = isSwapped ? Boolean(connected && hasRemoteVideo) : hasLocalVideo;
   const showAnyVideo = videoCall || hasLocalVideo || hasRemoteVideo;
 
-  const remoteTrackReady = Boolean(hasRemoteVideo && remoteStream);
-  const remoteVideoVisible = Boolean(remoteTrackReady && remoteHasFrames);
+  // Check if main video is displaying local front camera to apply mirroring
+  const isMainLocalFront = isSwapped && facingMode === 'user';
+  const isPipLocalFront = !isSwapped && facingMode === 'user';
 
-  // Allocation rules matching Facebook & WhatsApp video calls:
-  // - By default (!isSwapped): Receiver ALWAYS owns the Big/Primary camera; Caller ALWAYS owns the Top-Right Corner small camera (even while connecting!).
-  // - When isSwapped === true: Caller owns Big/Primary; Receiver moves to Top-Right Corner small camera.
-  const mainSlotRole = isSwapped ? 'local' : 'remote';
-  const pipSlotRole = isSwapped ? 'remote' : 'local';
-
-  const isDualMode = showAnyVideo && viewMode === 'dual' && !incoming;
-
-  const remoteSlotClass = isDualMode
-    ? (!isSwapped ? 'wa-slot-dual-a' : 'wa-slot-dual-b')
-    : (mainSlotRole === 'remote' ? 'wa-slot-main' : `wa-slot-pip pip-${pipCorner}`);
-
-  const localSlotClass = !hasLocalVideo
-    ? 'wa-slot-hidden'
-    : isDualMode
-    ? (!isSwapped ? 'wa-slot-dual-b' : 'wa-slot-dual-a')
-    : (mainSlotRole === 'local' ? 'wa-slot-main' : `wa-slot-pip pip-${pipCorner}`);
-
-  const isMainVideoShowing = mainSlotRole === 'remote' ? remoteVideoVisible : hasLocalVideo;
-  const showPipFrame = !isDualMode && !incoming && showAnyVideo;
-  const isPipVideoShowing = pipSlotRole === 'local' ? hasLocalVideo : remoteVideoVisible;
-
-  // Bind dedicated video elements with mobile-safe attributes and avoid srcObject churn
-  useEffect(() => {
-    const bindEl = (el, stream) => {
-      if (!el) return;
-      applyMobileVideoAttrs(el);
-      if (stream) {
-        if (el.srcObject !== stream) {
-          el.srcObject = stream;
-        }
-        if (el.paused) {
-          el.play().catch(() => {});
-        }
-      } else {
-        el.srcObject = null;
-      }
-    };
-
-    bindEl(remoteVideoRef.current, isMinimized ? null : remoteStream);
-    bindEl(localVideoRef.current, isMinimized ? null : localStream);
-    bindEl(miniVideoRef.current, isMinimized ? (remoteVideoVisible ? remoteStream : localStream) : null);
-  }, [remoteStream, remoteMediaVersion, localStream, isMinimized, remoteVideoVisible, showAnyVideo, callState, viewMode]);
-
-  // Monitor remote video element every 150ms until real video frames are decoding so it never stays hidden at opacity 0
-  useEffect(() => {
-    if (!remoteTrackReady || remoteHasFrames || isMinimized) return undefined;
-    const intervalId = window.setInterval(() => {
-      const el = remoteVideoRef.current;
-      if (!el) return;
-      applyMobileVideoAttrs(el);
-      if (el.paused) {
-        el.play().catch(() => {});
-      }
-      const hasLive = remoteStream?.getVideoTracks().some((t) => t.enabled !== false && t.readyState === 'live');
-      if (hasLive && (el.videoWidth > 0 || el.readyState >= 2)) {
-        setHasRemoteVideo(true);
-        setRemoteHasFrames(true);
-      }
-    }, 150);
-    return () => window.clearInterval(intervalId);
-  }, [remoteTrackReady, remoteHasFrames, isMinimized, remoteStream]);
-
-  // Resume playback automatically if user returns from background / lock screen on mobile
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        remoteVideoRef.current?.play?.().catch(() => {});
-        localVideoRef.current?.play?.().catch(() => {});
-        remoteAudioRef.current?.play?.().catch(() => {});
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, []);
-
-  // Keep call controls always accessible so anyone can easily tap End/Flip/Dual like WhatsApp
-  // (No keyboard auto-decline or auto-hidden controls that trap the user)
-
-  if (callState === 'idle') return null;
-
-  const friendAvatarSrc = resolveAvatarUrl(friend?.avatarUrl, friend?.username);
-  const friendDisplayName = friend?.displayName || friend?.username || 'Friend';
-  const myAvatarSrc = resolveAvatarUrl(currentUser?.avatarUrl, currentUser?.username);
-  const myDisplayName = currentUser?.displayName || currentUser?.username || 'You';
-
-  const bigPersonAvatar = mainSlotRole === 'local' ? myAvatarSrc : friendAvatarSrc;
-  const bigPersonName = mainSlotRole === 'local' ? myDisplayName : friendDisplayName;
-
-  const pipPersonAvatar = pipSlotRole === 'local' ? myAvatarSrc : friendAvatarSrc;
-  const pipPersonName = pipSlotRole === 'local' ? myDisplayName : friendDisplayName;
-
-  const paneAPerson = !isSwapped
-    ? { role: 'remote', name: friendDisplayName, avatar: friendAvatarSrc, hasVideo: remoteVideoVisible }
-    : { role: 'local', name: `${myDisplayName} (You)`, avatar: myAvatarSrc, hasVideo: hasLocalVideo };
-
-  const paneBPerson = !isSwapped
-    ? { role: 'local', name: `${myDisplayName} (You)`, avatar: myAvatarSrc, hasVideo: hasLocalVideo }
-    : { role: 'remote', name: friendDisplayName, avatar: friendAvatarSrc, hasVideo: remoteVideoVisible };
-
-  const statusText = connected
-    ? formatDuration(durationSec)
-    : calling
-    ? (isRinging ? 'Ringing...' : 'Calling...')
-    : incoming
-    ? (videoCall ? 'Incoming Video Call...' : 'Incoming Audio Call...')
-    : 'Connecting...';
-
-  const handleToggleControls = () => {
-    // Nudge muted <video> + <audio> playback on tap; keep End & controls always visible for effortless use
-    remoteVideoRef.current?.play?.().catch(() => {});
-    localVideoRef.current?.play?.().catch(() => {});
-    remoteAudioRef.current?.play?.().catch(() => {});
-    setShowReactionsBar(false);
-  };
-
-  const handleTriggerReaction = (emoji) => {
-    setFloatingReaction({ id: Date.now(), emoji });
-    setShowReactionsBar(false);
-    window.setTimeout(() => {
-      setFloatingReaction((curr) => (curr && Date.now() - curr.id >= 1800 ? null : curr));
-    }, 1900);
-  };
-
-  const handleCycleVideoEffect = () => {
-    setVideoEffect((prev) => (prev === 'none' ? 'bright' : prev === 'bright' ? 'warm' : 'none'));
-  };
-
-  const handleSwapViews = (e) => {
-    if (e) e.stopPropagation();
-    setIsSwapped((prev) => !prev);
-  };
-
-  const handlePipPointerDown = (e) => {
-    dragStartRef.current = {
-      x: e.clientX ?? e.touches?.[0]?.clientX ?? 0,
-      y: e.clientY ?? e.touches?.[0]?.clientY ?? 0,
-    };
-  };
-
-  const handlePipPointerUp = (e) => {
-    if (!dragStartRef.current) return;
-    const endX = e.clientX ?? e.changedTouches?.[0]?.clientX ?? dragStartRef.current.x;
-    const endY = e.clientY ?? e.changedTouches?.[0]?.clientY ?? dragStartRef.current.y;
-    const dx = endX - dragStartRef.current.x;
-    const dy = endY - dragStartRef.current.y;
-    dragStartRef.current = null;
-
-    if (Math.hypot(dx, dy) > 34) {
-      const vw = window.innerWidth || 380;
-      const vh = window.innerHeight || 720;
-      const isRight = endX >= vw / 2;
-      const isBottom = endY >= vh / 2;
-      setPipCorner(`${isBottom ? 'bottom' : 'top'}-${isRight ? 'right' : 'left'}`);
-      return;
-    }
-
-    setIsSwapped((prev) => !prev);
-  };
-
-  const markRemoteFrameReady = (videoEl) => {
-    if (remoteStream && remoteVideoEnabled !== false) {
-      const hasLive = remoteStream.getVideoTracks().some((track) => track.enabled !== false && track.readyState === 'live');
-      if (hasLive && (!videoEl || videoEl.videoWidth > 0 || videoEl.readyState >= 2)) {
-        setHasRemoteVideo(true);
-        setRemoteHasFrames(true);
-      }
-    }
-  };
-
-  if (isMinimized) {
-    const miniContent = (
-      <div
-        className="wa-call-minimized-pip"
-        onClick={() => setIsMinimized(false)}
-        role="button"
-        tabIndex={0}
-        aria-label="Return to full screen call"
-      >
-        <audio
-          ref={attachRemoteAudio}
-          autoPlay
-          playsInline
-          onLoadedMetadata={(e) => e.target.play().catch(() => {})}
-        />
-        {showAnyVideo && (remoteVideoVisible || hasLocalVideo) ? (
-          <video
-            ref={miniVideoRef}
-            className={`wa-call-minimized-video ${!remoteVideoVisible && facingMode === 'user' ? 'is-mirrored' : ''}`}
-            autoPlay
-            playsInline
-            muted
-            onLoadedMetadata={(e) => e.target.play().catch(() => {})}
-            onCanPlay={(e) => e.target.play().catch(() => {})}
-          />
-        ) : (
-          <div className="wa-call-minimized-avatar">
-            <img
-              src={friendAvatarSrc}
-              alt={friendDisplayName}
-              onError={(e) => handleAvatarError(e, friendDisplayName)}
-            />
-          </div>
-        )}
-        <div className="wa-call-minimized-overlay">
-          <span className="wa-call-minimized-name">{friendDisplayName}</span>
-          <span className="wa-call-minimized-time">
-            <span className="wa-mini-dot" /> {connected ? formatDuration(durationSec) : statusText}
-          </span>
-        </div>
-        <button
-          type="button"
-          className="wa-call-minimized-end"
-          onClick={(e) => {
-            e.stopPropagation();
-            onEnd?.();
-          }}
-          aria-label="End call"
-          title="End call"
-        >
-          <i className="fa-solid fa-phone-slash" />
-        </button>
-      </div>
-    );
-    return typeof document !== 'undefined' ? createPortal(miniContent, document.body) : miniContent;
-  }
-
-  const overlayContent = (
-    <div
-      className={`messenger-call-overlay whatsapp-call-overlay ${showAnyVideo ? 'video-mode' : 'voice-mode'} state-${callState} ${controlsHidden ? 'hud-hidden' : ''} ${isDualMode ? 'is-dual-view' : ''}`}
-    >
+  return (
+    <div className={`messenger-call-overlay ${showAnyVideo ? 'video-mode' : 'voice-mode'} state-${callState}`}>
+      {/* Remote Audio Track */}
       <audio
         ref={attachRemoteAudio}
         autoPlay
@@ -427,357 +199,164 @@ export default function CallPanel({
         onLoadedMetadata={(e) => e.target.play().catch(() => {})}
       />
 
+      {/* 1. Ambient Blurred Backdrop */}
       <div
-        className="messenger-call-ambient-backdrop whatsapp-call-ambient-backdrop"
+        className="messenger-call-ambient-backdrop"
         style={friendAvatarSrc ? { backgroundImage: `url(${friendAvatarSrc})` } : undefined}
       />
 
-      {/* Top WhatsApp / Facebook Style Header */}
-      <header className="messenger-call-top-bar whatsapp-call-top-bar">
-        <div className="wa-call-top-actions" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            className="wa-call-top-icon-btn"
-            onClick={() => setIsMinimized(true)}
-            title="Minimize call"
-            aria-label="Minimize call"
-          >
-            <i className="fa-solid fa-chevron-down" />
-          </button>
-
-          {showAnyVideo && !incoming && (
-            <button
-              type="button"
-              className={`wa-call-top-icon-btn ${isSpeakerMuted ? 'active' : ''}`}
-              onClick={() => setIsSpeakerMuted((prev) => !prev)}
-              title={isSpeakerMuted ? 'Turn speaker on' : 'Mute speaker'}
-              aria-label={isSpeakerMuted ? 'Turn speaker on' : 'Mute speaker'}
-            >
-              <i className={`fa-solid ${isSpeakerMuted ? 'fa-volume-xmark' : 'fa-volume-high'}`} />
-            </button>
-          )}
-        </div>
-
-        <div className="messenger-top-info whatsapp-top-info">
-          <div className="whatsapp-encrypted-pill">
-            <i className="fa-solid fa-lock" />
-            <span>End-to-end encrypted</span>
+      {/* 2. Messenger Top Header: Call Type Badge, Peer Name, Status */}
+      <header className="messenger-call-top-bar">
+        <div className="messenger-top-info">
+          <div className="messenger-call-badge">
+            <i className={`fa-solid ${showAnyVideo ? 'fa-video' : 'fa-phone'}`} />
+            <span>{showAnyVideo ? 'Gio Video Call' : 'Gio Audio Call'}</span>
           </div>
 
-          <h2 className="messenger-call-peer-name whatsapp-call-peer-name">{friendDisplayName}</h2>
+          <h2 className="messenger-call-peer-name">{friendDisplayName}</h2>
 
-          <span className="messenger-call-status-pill whatsapp-call-status-pill">
-            {connected && <span className="whatsapp-live-dot" />}
-            <span>{statusText}</span>
+          <span className="messenger-call-status-pill">
+            {connected ? (
+              <>
+                <span className="messenger-live-dot" />
+                <span>{formatDuration(durationSec)} • Connected</span>
+              </>
+            ) : calling ? (
+              <span>{t(isRinging ? 'ringing' : 'calling')}...</span>
+            ) : incoming ? (
+              <span>{showAnyVideo ? 'Incoming Video Call...' : 'Incoming Audio Call...'}</span>
+            ) : connecting ? (
+              <span>Connecting...</span>
+            ) : (
+              <span>Connecting call...</span>
+            )}
           </span>
-
-          {showSlowIceHint && !remoteVideoVisible && onRetryIce && (
-            <>
-              <button
-                type="button"
-                className="wa-retry-video-pill"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRetryIce();
-                  setShowSlowIceHint(false);
-                }}
-              >
-                <i className="fa-solid fa-rotate" /> Retry Video Connection
-              </button>
-              {!hasTurn && (
-                <span style={{ fontSize: '0.72rem', color: 'rgba(255, 224, 130, 0.92)', maxWidth: '280px', lineHeight: 1.3 }}>
-                  Cross-network TURN relay is not configured on the server yet
-                </span>
-              )}
-            </>
-          )}
         </div>
-
-        {showAnyVideo && !incoming ? (
-          <div className="wa-call-top-actions" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className={`wa-call-top-icon-btn ${videoFit === 'contain' ? 'active' : ''}`}
-              onClick={() => setVideoFit((prev) => (prev === 'cover' ? 'contain' : 'cover'))}
-              title={videoFit === 'contain' ? 'Fill screen' : 'See full camera'}
-              aria-label="Toggle full frame or fill zoom"
-            >
-              <i className={`fa-solid ${videoFit === 'contain' ? 'fa-compress' : 'fa-expand'}`} />
-            </button>
-
-            <button
-              type="button"
-              className={`wa-call-top-icon-btn ${videoEffect !== 'none' ? 'active' : ''}`}
-              onClick={handleCycleVideoEffect}
-              title={`Brightness filter (${videoEffect})`}
-              aria-label="Toggle brightness filter"
-            >
-              <i className="fa-solid fa-wand-magic-sparkles" />
-            </button>
-          </div>
-        ) : (
-          <div style={{ width: '40px' }} />
-        )}
       </header>
 
-      {/* Main Viewport: Keeps the exact two video decoders mounted cleanly in PiP OR Dual Split mode */}
-      <div
-        className={`messenger-main-viewport whatsapp-main-viewport ${isDualMode ? 'mode-dual' : 'mode-pip'}`}
-        onClick={handleToggleControls}
-      >
-        {/* Dual-View Background/Fallback Tiles & Corner Badges */}
-        {isDualMode && (
-          <>
-            <div
-              className="wa-dual-pane pane-a"
-              onClick={handleSwapViews}
-              role="button"
-              tabIndex={0}
-              title="Tap to swap views"
-            >
-              {!paneAPerson.hasVideo && (
-                <div className="wa-dual-avatar-fallback">
-                  {paneAPerson.avatar ? (
-                    <img
-                      src={paneAPerson.avatar}
-                      alt={paneAPerson.name}
-                      onError={(e) => handleAvatarError(e, paneAPerson.name)}
-                    />
-                  ) : (
-                    <div className="wa-dual-avatar-initials">{getInitials(paneAPerson.name)}</div>
-                  )}
-                  <span className="wa-dual-avatar-status">
-                    {paneAPerson.role === 'remote'
-                      ? (connected && !remoteVideoEnabled
-                        ? 'Camera paused'
-                        : connected
-                        ? 'Waiting for video...'
-                        : statusText)
-                      : 'Your camera is off'}
-                  </span>
-                </div>
-              )}
-              <div className="wa-dual-name-badge">
-                <span className={`wa-dual-dot ${paneAPerson.hasVideo ? 'live' : ''}`} />
-                <span>{paneAPerson.name}</span>
-              </div>
-            </div>
-
-            <div
-              className="wa-dual-pane pane-b"
-              onClick={handleSwapViews}
-              role="button"
-              tabIndex={0}
-              title="Tap to swap views"
-            >
-              {!paneBPerson.hasVideo && (
-                <div className="wa-dual-avatar-fallback">
-                  {paneBPerson.avatar ? (
-                    <img
-                      src={paneBPerson.avatar}
-                      alt={paneBPerson.name}
-                      onError={(e) => handleAvatarError(e, paneBPerson.name)}
-                    />
-                  ) : (
-                    <div className="wa-dual-avatar-initials">{getInitials(paneBPerson.name)}</div>
-                  )}
-                  <span className="wa-dual-avatar-status">
-                    {paneBPerson.role === 'remote'
-                      ? (connected && !remoteVideoEnabled
-                        ? 'Camera paused'
-                        : connected
-                        ? 'Waiting for video...'
-                        : statusText)
-                      : 'Your camera is off'}
-                  </span>
-                </div>
-              )}
-              <div className="wa-dual-name-badge">
-                <span className={`wa-dual-dot ${paneBPerson.hasVideo ? 'live' : ''}`} />
-                <span>{paneBPerson.name}</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="wa-dual-swap-seam-btn"
-              onClick={handleSwapViews}
-              title="Swap Top & Bottom / Left & Right"
-              aria-label="Swap callers in Dual View"
-            >
-              <i className="fa-solid fa-arrows-rotate" />
-              <span>Swap</span>
-            </button>
-          </>
+      {/* 3. Main Center Viewport: Full-Screen Video OR Facebook Messenger Avatar Card */}
+      <div className="messenger-main-viewport">
+        {showAnyVideo && (
+          <video
+            ref={mainVideoRef}
+            className={`messenger-main-video ${isMainVideoActive ? 'is-visible' : 'is-hidden'} ${isMainLocalFront ? 'is-mirrored' : ''}`}
+            autoPlay
+            playsInline
+            muted
+            onLoadedMetadata={(e) => e.target.play().catch(() => {})}
+          />
         )}
 
-        {/* Remote Person Video Element (permanently mounted with mobile autoplay attributes) */}
-        <video
-          ref={remoteVideoRef}
-          className={`whatsapp-stream-video ${remoteStream ? remoteSlotClass : 'wa-slot-hidden'} fit-${videoFit} effect-${videoEffect} ${remoteStream && !remoteVideoVisible ? 'awaiting-first-frame' : ''}`}
-          autoPlay
-          playsInline
-          muted
-            onPointerDown={!isDualMode && mainSlotRole !== 'remote' ? handlePipPointerDown : undefined}
-            onPointerUp={!isDualMode && mainSlotRole !== 'remote' ? handlePipPointerUp : undefined}
-            onClick={(e) => {
-              e.target?.play?.().catch(() => {});
-              if (isDualMode) {
-                e.stopPropagation();
-                setIsSwapped((prev) => !prev);
-              } else if (mainSlotRole !== 'remote') {
-                e.stopPropagation();
-              }
-            }}
-          onLoadedMetadata={(e) => {
-            applyMobileVideoAttrs(e.target);
-            e.target.play().catch(() => {});
-            markRemoteFrameReady(e.target);
-          }}
-          onLoadedData={(e) => markRemoteFrameReady(e.target)}
-          onCanPlay={(e) => {
-            e.target.play().catch(() => {});
-            markRemoteFrameReady(e.target);
-          }}
-          onPlaying={(e) => markRemoteFrameReady(e.target)}
-          onResize={(e) => markRemoteFrameReady(e.target)}
-        />
-
-        {/* Local Self-Camera Video Element (permanently mounted so switcher/upgrades never drop frames) */}
-        <video
-          ref={localVideoRef}
-          className={`whatsapp-stream-video ${facingMode === 'user' ? 'is-mirrored' : ''} ${localStream ? localSlotClass : 'wa-slot-hidden'} fit-${localSlotClass.includes('wa-slot-pip') ? 'cover' : videoFit} effect-${videoEffect}`}
-          autoPlay
-          playsInline
-          muted
-            onPointerDown={!isDualMode && mainSlotRole !== 'local' ? handlePipPointerDown : undefined}
-            onPointerUp={!isDualMode && mainSlotRole !== 'local' ? handlePipPointerUp : undefined}
-            onClick={(e) => {
-              e.target?.play?.().catch(() => {});
-              if (isDualMode) {
-                e.stopPropagation();
-                setIsSwapped((prev) => !prev);
-              } else if (mainSlotRole !== 'local') {
-                e.stopPropagation();
-              }
-            }}
-          onLoadedMetadata={(e) => {
-            applyMobileVideoAttrs(e.target);
-            e.target.play().catch(() => {});
-          }}
-          onCanPlay={(e) => e.target.play().catch(() => {})}
-        />
-
-        {/* Big Stage Avatar Card when NOT in Dual View and Main Camera doesn't have live frames yet */}
-        {!isDualMode && (!showAnyVideo || !isMainVideoShowing) && (
-          <div className="messenger-big-photo-card whatsapp-big-photo-card">
-            <div className="messenger-big-avatar-wrapper whatsapp-big-avatar-wrapper">
+        {/* When video is paused/off or in audio mode: Show Messenger Glowing Profile Card */}
+        {(!showAnyVideo || !isMainVideoActive) && (
+          <div className="messenger-big-photo-card">
+            <div className="messenger-big-avatar-wrapper">
               {bigPersonAvatar ? (
                 <img
                   src={bigPersonAvatar}
                   alt={bigPersonName}
-                  className="messenger-big-avatar-img whatsapp-big-avatar-img"
+                  className="messenger-big-avatar-img"
                   onError={(e) => handleAvatarError(e, bigPersonName)}
                 />
               ) : (
-                <div className="messenger-big-avatar-fallback whatsapp-big-avatar-fallback">
+                <div className="messenger-big-avatar-fallback">
                   {getInitials(bigPersonName)}
                 </div>
               )}
-              <span className={`messenger-pulse-ring whatsapp-pulse-ring ring-1 ${connected ? 'connected-glow' : ''}`} />
-              <span className={`messenger-pulse-ring whatsapp-pulse-ring ring-2 ${connected ? 'connected-glow' : ''}`} />
+              {/* Facebook Messenger Pulsing Audio Wave Rings */}
+              <span className={`messenger-pulse-ring ring-1 ${connected ? 'connected-glow' : ''}`} />
+              <span className={`messenger-pulse-ring ring-2 ${connected ? 'connected-glow' : ''}`} />
             </div>
 
-            <h3 className="whatsapp-photo-name">{bigPersonName}</h3>
-
-            <p className="messenger-photo-subtext whatsapp-photo-subtext">
-              {!videoCall
-                ? (connected ? `${formatDuration(durationSec)} · Voice Call` : statusText)
-                : mainSlotRole === 'local'
-                ? 'Your camera is turned off'
-                : (connected && !remoteVideoEnabled
-                  ? `${friendDisplayName}'s camera is paused`
-                  : connected
-                  ? 'Waiting for remote camera...'
-                  : statusText)}
+            <h3 className="messenger-photo-name">{bigPersonName}</h3>
+            <p className="messenger-photo-subtext">
+              {connected
+                ? (showAnyVideo ? 'Camera is paused' : `${formatDuration(durationSec)} • Audio Call`)
+                : connecting
+                  ? 'Connecting call...'
+                  : calling
+                  ? (isRinging ? 'Ringing...' : 'Calling...')
+                  : incoming
+                    ? (showAnyVideo ? 'Incoming Gio Video Call...' : 'Incoming Gio Audio Call...')
+                    : 'Connecting...'}
             </p>
           </div>
         )}
 
-        {/* Corner PiP Placeholder Card if the Corner Person's camera is off/not streaming yet */}
-        {showPipFrame && !isPipVideoShowing && (
+        {/* 4. Small Picture-in-Picture (PiP) Window (Messenger Floating Corner Card) */}
+        {showAnyVideo && (
           <div
-            className={`messenger-pip-container whatsapp-pip-container pip-${pipCorner}`}
-            onClick={handleSwapViews}
+            className="messenger-pip-container"
+            onClick={() => setIsSwapped((prev) => !prev)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                setIsSwapped((prev) => !prev);
+              }
+            }}
+            title="Tap to swap view"
+            aria-label={`Swap video views. ${isSwapped ? 'Your video is main.' : `${friendDisplayName}'s video is main.`}`}
             role="button"
             tabIndex={0}
-            title="Tap to swap camera views"
           >
-            <div className="messenger-pip-placeholder whatsapp-pip-placeholder">
-              {pipPersonAvatar ? (
-                <img
-                  src={pipPersonAvatar}
-                  alt={pipPersonName}
-                  className="messenger-pip-avatar whatsapp-pip-avatar"
-                  onError={(e) => handleAvatarError(e, pipPersonName)}
-                />
-              ) : (
-                <div className="messenger-pip-initial whatsapp-pip-initial">
-                  {getInitials(pipPersonName)}
-                </div>
-              )}
-              <span className="messenger-pip-cam-off-icon whatsapp-pip-cam-off-icon">
-                <i className={`fa-solid ${pipSlotRole === 'local' && isMutedVideo ? 'fa-video-slash' : 'fa-user'}`} />
-              </span>
+            <video
+              ref={pipVideoRef}
+              className={`messenger-pip-video ${isPipVideoActive ? 'is-visible' : 'is-hidden'} ${isPipLocalFront ? 'is-mirrored' : ''}`}
+              autoPlay
+              playsInline
+              muted
+              onLoadedMetadata={(e) => e.target.play().catch(() => {})}
+            />
+
+            {!isPipVideoActive && (
+              <div className="messenger-pip-placeholder">
+                {pipPersonAvatar ? (
+                  <img
+                    src={pipPersonAvatar}
+                    alt={pipPersonName}
+                    className="messenger-pip-avatar"
+                    onError={(e) => handleAvatarError(e, pipPersonName)}
+                  />
+                ) : (
+                  <div className="messenger-pip-initial">
+                    {getInitials(pipPersonName)}
+                  </div>
+                )}
+                <span className="messenger-pip-cam-off-icon">
+                  <i className="fa-solid fa-video-slash" />
+                </span>
+              </div>
+            )}
+
+            <div className="messenger-pip-swap-badge">
+              <i className="fa-solid fa-arrows-rotate" />
+              <span>Swap</span>
             </div>
-          </div>
-        )}
-
-        {/* Clear "Swap" label badge anchored at bottom-center of the Small Corner Camera */}
-        {showPipFrame && (
-          <button
-            type="button"
-            className={`wa-pip-swap-fab pip-${pipCorner}`}
-            onClick={handleSwapViews}
-            title="Swap small corner & big screen"
-            aria-label="Swap camera view"
-          >
-            <i className="fa-solid fa-arrows-rotate" />
-            <span>Swap</span>
-          </button>
-        )}
-
-        {floatingReaction && (
-          <div key={floatingReaction.id} className="wa-call-floating-reaction">
-            {floatingReaction.emoji}
           </div>
         )}
       </div>
 
-      {error && <div className="messenger-call-error-toast whatsapp-call-error-toast">{error}</div>}
+      {error && <div className="messenger-call-error-toast">{error}</div>}
 
-      {showReactionsBar && !incoming && (
-        <div className="wa-call-reactions-tray" onClick={(e) => e.stopPropagation()}>
-          {['👍', '❤️', '😂', '😮', '👏', '🔥'].map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              className="wa-call-reaction-btn"
-              onClick={() => handleTriggerReaction(emoji)}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Centered WhatsApp & Facebook Bottom Control Dock */}
-      <footer className="messenger-call-bottom-dock whatsapp-call-bottom-dock" onClick={(e) => e.stopPropagation()}>
+      {/* 5. Floating Bottom Control Dock (Facebook Messenger Style) */}
+      <footer className="messenger-call-bottom-dock">
         {incoming ? (
-          <div className="messenger-incoming-actions whatsapp-incoming-actions">
+          <div className="messenger-incoming-actions">
             <button
               type="button"
-              className="messenger-ctrl-btn whatsapp-ctrl-btn btn-decline-call"
+              className="messenger-ctrl-btn btn-accept-call pulse-accept"
+              onClick={onAccept}
+              title={`${t('accept')} (Enter / Space)`}
+              aria-label={t('accept')}
+              autoFocus
+            >
+              <i className={`fa-solid ${showAnyVideo ? 'fa-video' : 'fa-phone'}`} />
+              <span className="btn-label">{t('accept')}</span>
+            </button>
+
+            <button
+              type="button"
+              className="messenger-ctrl-btn btn-decline-call"
               onClick={onEnd}
               title={`${t('decline')} (Esc)`}
               aria-label={t('decline')}
@@ -785,80 +364,14 @@ export default function CallPanel({
               <i className="fa-solid fa-phone-slash" />
               <span className="btn-label">{t('decline')}</span>
             </button>
-
-            <button
-              type="button"
-              className="messenger-ctrl-btn whatsapp-ctrl-btn wa-btn-accept-green pulse-accept"
-              onClick={onAccept}
-              title={`${t('accept')} (Enter / Space)`}
-              aria-label={t('accept')}
-              autoFocus
-            >
-              <i className={`fa-solid ${videoCall ? 'fa-video' : 'fa-phone'}`} />
-              <span className="btn-label">{t('accept')}</span>
-            </button>
           </div>
         ) : (
-          <div className="messenger-active-controls whatsapp-active-controls">
-            {!showAnyVideo && (
-              <button
-                type="button"
-                className={`messenger-ctrl-btn whatsapp-ctrl-btn ${!isSpeakerMuted ? 'wa-active-pill' : 'is-muted'}`}
-                onClick={() => setIsSpeakerMuted((prev) => !prev)}
-                title={isSpeakerMuted ? 'Turn speaker on' : 'Mute speaker'}
-                aria-label={isSpeakerMuted ? 'Turn speaker on' : 'Mute speaker'}
-              >
-                <i className={`fa-solid ${isSpeakerMuted ? 'fa-volume-xmark' : 'fa-volume-high'}`} />
-                <span className="btn-hint">Speaker</span>
-              </button>
-            )}
-
-            {/* Flip Front <-> Back Camera */}
-            {switchCamera && showAnyVideo && (
-              <button
-                type="button"
-                className={`messenger-ctrl-btn whatsapp-ctrl-btn btn-flip ${facingMode === 'environment' ? 'wa-active-pill' : ''}`}
-                onClick={switchCamera}
-                disabled={isFlippingCamera || isMutedVideo || !hasLocalVideo}
-                title={facingMode === 'environment' ? 'Switch to Front Camera' : 'Flip to Back Camera'}
-                aria-label="Flip Camera"
-              >
-                <i className={`fa-solid ${isFlippingCamera ? 'fa-spinner fa-spin' : 'fa-camera-rotate'}`} />
-                <span className="btn-hint">{facingMode === 'environment' ? 'Back' : 'Flip'}</span>
-              </button>
-            )}
-
-            {toggleMuteVideo && (
-              <button
-                type="button"
-                className={`messenger-ctrl-btn whatsapp-ctrl-btn ${isMutedVideo || !hasLocalVideo ? 'is-muted' : ''}`}
-                onClick={toggleMuteVideo}
-                title={hasLocalVideo && !isMutedVideo ? t('turnCameraOff') : t('turnCameraOn')}
-                aria-label={hasLocalVideo && !isMutedVideo ? t('turnCameraOff') : t('turnCameraOn')}
-              >
-                <i className={`fa-solid ${hasLocalVideo && !isMutedVideo ? 'fa-video' : 'fa-video-slash'}`} />
-                <span className="btn-hint">{hasLocalVideo && !isMutedVideo ? 'Cam' : 'Cam Off'}</span>
-              </button>
-            )}
-
-            {/* Dual View (Split 50/50) <-> Corner PiP Toggle */}
-            {showAnyVideo && (
-              <button
-                type="button"
-                className={`messenger-ctrl-btn whatsapp-ctrl-btn ${viewMode === 'dual' ? 'wa-active-pill' : ''}`}
-                onClick={() => setViewMode((prev) => (prev === 'dual' ? 'pip' : 'dual'))}
-                title={viewMode === 'dual' ? 'Big Screen + Corner View' : '50/50 Dual View'}
-                aria-label={viewMode === 'dual' ? 'Corner View' : 'Dual View'}
-              >
-                <i className={`fa-solid ${viewMode === 'dual' ? 'fa-clone' : 'fa-table-columns'}`} />
-                <span className="btn-hint">{viewMode === 'dual' ? 'PiP' : 'Dual'}</span>
-              </button>
-            )}
-
+          <div className="messenger-active-controls">
+            {/* Audio Mute Button */}
             {toggleMuteAudio && (
               <button
                 type="button"
-                className={`messenger-ctrl-btn whatsapp-ctrl-btn ${isMutedAudio ? 'is-muted' : ''}`}
+                className={`messenger-ctrl-btn ${isMutedAudio ? 'is-muted' : ''}`}
                 onClick={toggleMuteAudio}
                 title={isMutedAudio ? t('unmute') : t('mute')}
                 aria-label={isMutedAudio ? t('unmute') : t('mute')}
@@ -868,9 +381,52 @@ export default function CallPanel({
               </button>
             )}
 
+            {/* Video Camera Toggle (Available in BOTH audio & video calls, like Facebook Messenger) */}
+            {toggleMuteVideo && (
+              <button
+                type="button"
+                className={`messenger-ctrl-btn ${isMutedVideo || !hasLocalVideo ? 'is-muted' : ''}`}
+                onClick={toggleMuteVideo}
+                title={hasLocalVideo && !isMutedVideo ? t('turnCameraOff') : t('turnCameraOn')}
+                aria-label={hasLocalVideo && !isMutedVideo ? t('turnCameraOff') : t('turnCameraOn')}
+              >
+                <i className={`fa-solid ${hasLocalVideo && !isMutedVideo ? 'fa-video' : 'fa-video-slash'}`} />
+                <span className="btn-hint">{hasLocalVideo && !isMutedVideo ? 'Cam Off' : 'Cam On'}</span>
+              </button>
+            )}
+
+            {/* Flip / Switch Camera Button (Front / Back switch with zero dark screen) */}
+            {switchCamera && hasLocalVideoTrack && (
+              <button
+                type="button"
+                className="messenger-ctrl-btn btn-flip"
+                onClick={switchCamera}
+                title={t('switchCamera')}
+                aria-label={t('switchCamera')}
+              >
+                <i className="fa-solid fa-camera-rotate" />
+                <span className="btn-hint">Flip</span>
+              </button>
+            )}
+
+            {/* Swap View Button (Swaps PiP and Main video without reload) */}
+            {showAnyVideo && (
+              <button
+                type="button"
+                className="messenger-ctrl-btn btn-swap"
+                onClick={() => setIsSwapped((prev) => !prev)}
+                title="Swap video views"
+                aria-label="Swap video views"
+              >
+                <i className="fa-solid fa-arrows-rotate" />
+                <span className="btn-hint">Swap</span>
+              </button>
+            )}
+
+            {/* End Call Button (Big Red Messenger Hangup) */}
             <button
               type="button"
-              className="messenger-ctrl-btn whatsapp-ctrl-btn btn-hangup-call"
+              className="messenger-ctrl-btn btn-hangup-call"
               onClick={onEnd}
               title={t('endCall')}
               aria-label={t('endCall')}
@@ -883,6 +439,4 @@ export default function CallPanel({
       </footer>
     </div>
   );
-
-  return typeof document !== 'undefined' ? createPortal(overlayContent, document.body) : overlayContent;
 }

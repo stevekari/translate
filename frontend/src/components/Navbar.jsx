@@ -72,18 +72,12 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
   }, []);
   const { weather, formatTemp, showWeatherModal, openWeatherModal, tWeather } = useWeather();
 
-  const totalUnread = useMemo(() => {
-    return Object.values(conversations).reduce((sum, conv) => sum + (conv.unread || 0), 0);
-  }, [conversations]);
-
   const pendingRequestsCount = useMemo(() => {
     const myId = user?.userId || user?.id;
     return Object.values(conversations).filter(
       (c) => c.status === 'PENDING' && c.initiatorId != null && String(c.initiatorId) !== String(myId)
     ).length;
   }, [conversations, user]);
-
-  const friendsBadgeCount = totalUnread + pendingRequestsCount;
 
   const isHome = location.pathname === '/home' || location.pathname === '/feed';
   const isFriends = location.pathname === '/friends';
@@ -171,8 +165,8 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
           >
             <div className="fb-tab-icon-wrap">
               <i className="fa-solid fa-user-group" />
-              {friendsBadgeCount > 0 && (
-                <span className="fb-tab-badge">{friendsBadgeCount > 99 ? '99+' : friendsBadgeCount}</span>
+              {pendingRequestsCount > 0 && (
+                <span className="fb-tab-badge">{pendingRequestsCount > 99 ? '99+' : pendingRequestsCount}</span>
               )}
             </div>
           </Link>
@@ -248,9 +242,6 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
             aria-label="Messenger"
           >
             <i className="fa-brands fa-facebook-messenger" />
-            {friendsBadgeCount > 0 && (
-              <span className="fb-circle-badge">{friendsBadgeCount > 99 ? '99+' : friendsBadgeCount}</span>
-            )}
           </Link>
 
           {/* GioAI Quick Button */}

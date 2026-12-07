@@ -11,27 +11,16 @@ const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
-  { urls: 'stun:stun3.l.google.com:19302' },
-  { urls: 'stun:stun4.l.google.com:19302' },
   { urls: 'stun:global.stun.twilio.com:3478' },
-  { urls: 'stun:stun.stunprotocol.org:3478' },
 ];
-
-function hasTurnEntry(servers) {
-  return Array.isArray(servers) && servers.some((s) => {
-    const urls = Array.isArray(s?.urls) ? s.urls.join(',') : String(s?.urls || '');
-    const lower = urls.toLowerCase();
-    return lower.includes('turn:') || lower.includes('turns:');
-  });
-}
 
 let cachedIceServersPromise = null;
 let cachedIceServersTimestamp = 0;
 
-async function fetchIceServersConfig(forceRefresh = false) {
+async function fetchIceServersConfig() {
   const now = Date.now();
   // Refresh dynamic ephemeral TURN credentials every 10 minutes
-  if (!forceRefresh && cachedIceServersPromise && now - cachedIceServersTimestamp < 600000) {
+  if (cachedIceServersPromise && now - cachedIceServersTimestamp < 600000) {
     return cachedIceServersPromise;
   }
 
@@ -57,7 +46,7 @@ async function fetchIceServersConfig(forceRefresh = false) {
     // 2. Fetch backend dynamic ICE/TURN servers (Cloudflare / Metered / Coturn HMAC)
     try {
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('ICE config timeout')), 3000)
+        setTimeout(() => reject(new Error('ICE config timeout')), 2500)
       );
       const res = await Promise.race([api.get('/calls/ice-servers'), timeoutPromise]);
       const backendServers = res?.data?.iceServers;
@@ -65,9 +54,7 @@ async function fetchIceServersConfig(forceRefresh = false) {
         return backendServers;
       }
     } catch (err) {
-      if (DEBUG) console.warn('[WebRTCCall] ICE config fetch failed, using STUN fallback:', err?.message || err);
-      // Do not cache transient cold-start failures for 10 minutes
-      cachedIceServersPromise = null;
+      if (DEBUG) console.warn('[WebRTCCall] Using fallback STUN servers:', err?.message || err);
     }
 
     return servers;
@@ -92,32 +79,20 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const callerIdRef = useRef(null);
   const isCallerRef = useRef(false);
   const autoAcceptExecutedRef = useRef(false);
-  const acceptingCallIdRef = useRef(null);
-  const lastInitialOfferIdRef = useRef(null);
 
   const [callState, setCallState] = useState('idle'); // 'idle' | 'calling' | 'incoming' | 'connecting' | 'connected'
   const [callType, setCallType] = useState(null); // 'voice' | 'video'
   const [isRinging, setIsRinging] = useState(true);
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
-  const [remoteMediaVersion, setRemoteMediaVersion] = useState(0);
   const [error, setError] = useState('');
   const [isMutedAudio, setIsMutedAudio] = useState(false);
   const [isMutedVideo, setIsMutedVideo] = useState(false);
-  const [remoteVideoEnabled, setRemoteVideoEnabled] = useState(true);
   const [facingMode, setFacingMode] = useState('user');
-  const [iceState, setIceState] = useState('new');
-  const [hasTurn, setHasTurn] = useState(true);
-  const [isFlippingCamera, setIsFlippingCamera] = useState(false);
 
   const callStateRef = useRef(callState);
   const callTypeRef = useRef(callType);
   const sendSignalRef = useRef(sendSignal);
-  const currentUserIdRef = useRef(currentUserId);
-
-  useEffect(() => {
-    currentUserIdRef.current = currentUserId;
-  }, [currentUserId]);
 
   useEffect(() => {
     callStateRef.current = callState;
@@ -133,9 +108,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   // Pre-warm dynamic ICE/TURN servers on mount so starting/answering calls is instantaneous
   useEffect(() => {
-    fetchIceServersConfig()
-      .then((servers) => setHasTurn(hasTurnEntry(servers)))
-      .catch(() => {});
+    fetchIceServersConfig().catch(() => {});
   }, []);
 
   const log = (...args) => {
@@ -176,7 +149,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     setLocalStream(null);
     setRemoteStream(null);
     remoteStreamRef.current = null;
-    setRemoteMediaVersion(0);
     callStateRef.current = 'idle';
     setCallState('idle');
     callTypeRef.current = null;
@@ -184,9 +156,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     setIsRinging(false);
     setIsMutedAudio(false);
     setIsMutedVideo(false);
-    setRemoteVideoEnabled(true);
-    setIceState('new');
-    setIsFlippingCamera(false);
     pendingOfferRef.current = null;
     pendingIceCandidatesRef.current = [];
     seenCandidatesRef.current.clear();
@@ -194,13 +163,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     callIdRef.current = null;
     isCallerRef.current = false;
     autoAcceptExecutedRef.current = false;
-    acceptingCallIdRef.current = null;
-    lastInitialOfferIdRef.current = null;
   }, [stopCallSounds, currentUserId]);
 
-  const getVideoTrackOnly = useCallback(async (requestedFacing = 'user', avoidDeviceId = null, strictFacingCheck = false) => {
-    log('Getting video-only track for facingMode:', requestedFacing, 'avoidDeviceId:', avoidDeviceId);
-    const takeVideoTrack = (stream, allowAnyFacing = false) => {
+  const getVideoTrackOnly = useCallback(async (facingMode = 'user', avoidDeviceId = null) => {
+    log('Getting video-only track for facingMode:', facingMode);
+    const takeVideoTrack = (stream) => {
       const track = stream.getVideoTracks()[0];
       if (!track) {
         stream.getTracks().forEach((item) => item.stop());
@@ -211,31 +178,32 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         stream.getTracks().forEach((item) => item.stop());
         return null;
       }
-      if (!allowAnyFacing && strictFacingCheck && settings.facingMode && settings.facingMode !== requestedFacing) {
+      if (settings.facingMode && settings.facingMode !== facingMode) {
         stream.getTracks().forEach((item) => item.stop());
         return null;
       }
       return { stream, track };
     };
 
-    // 1. Exact facingMode constraint (most reliable on iOS Safari & Chrome Mobile once old camera is released)
+    // On mobile, an ideal facingMode is only a hint and may silently return
+    // the camera already in use. Prefer an exact front/back request first.
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { exact: requestedFacing } },
+        video: { facingMode: { exact: facingMode } },
       });
-      const result = takeVideoTrack(stream, true);
+      const result = takeVideoTrack(stream);
       if (result) return result;
     } catch (e0) {
       log('Exact facingMode request failed, trying ideal:', e0);
     }
 
-    // 2. Ideal facingMode with standard HD constraints
+    // 1. Try ideal facingMode with standard mobile resolution
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          facingMode: { ideal: requestedFacing },
+          facingMode: { ideal: facingMode },
           width: { ideal: 1280, max: 1920 },
           height: { ideal: 720, max: 1080 },
         },
@@ -243,34 +211,45 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       const result = takeVideoTrack(stream);
       if (result) return result;
     } catch (e1) {
-      log('Ideal facingMode failed, trying enumerateDevices:', e1);
+      log('Ideal facingMode failed, trying basic facingMode:', e1);
     }
 
-    // 3. Fallback: enumerate video inputs and pick the opposite lens by deviceId
+    // 2. Try exact/simple facingMode constraint
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode },
+      });
+      const result = takeVideoTrack(stream);
+      if (result) return result;
+    } catch (e2) {
+      log('Basic facingMode failed, trying enumerateDevices:', e2);
+    }
+
+    // 3. Fallback: enumerate video inputs and select matching deviceId
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const videoDevices = devices.filter((d) => d.kind === 'videoinput');
       if (videoDevices.length > 0) {
-        let chosen = videoDevices.find((d) => d.deviceId && d.deviceId !== avoidDeviceId && (
-          requestedFacing === 'environment'
-            ? /back|rear|environment|camera 0|camera2 0/i.test(d.label)
-            : /front|user|camera 1|camera2 1/i.test(d.label)
+        let chosen = videoDevices.find((d) => d.deviceId !== avoidDeviceId && (
+          facingMode === 'environment'
+            ? /back|rear|environment/i.test(d.label)
+            : /front|user/i.test(d.label)
         ));
+        if (!chosen && !avoidDeviceId) {
+          chosen = facingMode === 'environment' && videoDevices.length > 1
+            ? videoDevices[1]
+            : videoDevices[0];
+        }
         if (!chosen && avoidDeviceId) {
           chosen = videoDevices.find((d) => d.deviceId && d.deviceId !== avoidDeviceId);
-        }
-        if (!chosen && videoDevices.length > 1) {
-          chosen = requestedFacing === 'environment' ? videoDevices[videoDevices.length - 1] : videoDevices[0];
-        }
-        if (!chosen) {
-          chosen = videoDevices[0];
         }
         if (chosen?.deviceId) {
           const stream = await navigator.mediaDevices.getUserMedia({
             audio: false,
             video: { deviceId: { exact: chosen.deviceId } },
           });
-          const result = takeVideoTrack(stream, true);
+          const result = takeVideoTrack(stream);
           if (result) return result;
         }
       }
@@ -278,16 +257,17 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       log('enumerateDevices fallback failed:', e3);
     }
 
-    // 4. Final generic fallback
+    // 4. Final fallback: simple video: true
     try {
+      if (avoidDeviceId) return { stream: null, track: null };
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: requestedFacing },
+        video: true,
       });
-      const result = takeVideoTrack(stream, true);
+      const result = takeVideoTrack(stream);
       if (result) return result;
     } catch (e4) {
-      log('Simple facingMode fallback failed:', e4);
+      log('Final video fallback failed:', e4);
     }
 
     return { stream: null, track: null };
@@ -295,10 +275,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   const getMediaStream = useCallback(async (type, facingMode = 'user') => {
     log('Getting media stream for', type, 'facingMode', facingMode);
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      throw new Error('Camera and microphone require a secure HTTPS connection.');
-    }
-
     const audioConstraints = {
       echoCancellation: true,
       noiseSuppression: true,
@@ -312,35 +288,22 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           audio: audioConstraints,
           video: {
             facingMode: { ideal: facingMode },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 1280, max: 1920 },
+            height: { ideal: 720, max: 1080 },
+            frameRate: { ideal: 30, max: 30 },
           },
         });
       } catch (err) {
-        log('HD video constraints failed, trying basic video:', err);
+        log('Advanced video constraints failed, trying basic video:', err);
         try {
           return await navigator.mediaDevices.getUserMedia({
             audio: audioConstraints,
             video: true,
           });
         } catch (basicErr) {
-          // Brief retry in case camera hardware was still releasing from a previous modal/tab
-          await new Promise((resolve) => setTimeout(resolve, 180));
-          try {
-            return await navigator.mediaDevices.getUserMedia({
-              audio: audioConstraints,
-              video: true,
-            });
-          } catch (retryErr) {
-            // Graceful fallback: allow audio-only local capture so the user can STILL see remote peer's camera!
-            log('Camera unavailable, falling back to audio-only while receiving remote video:', retryErr || basicErr);
-            const audioOnlyStream = await navigator.mediaDevices.getUserMedia({
-              audio: audioConstraints,
-              video: false,
-            });
-            audioOnlyStream._cameraUnavailable = true;
-            return audioOnlyStream;
-          }
+          // A video call must never be reported as video while sending audio only.
+          // Let the caller surface the media error and retry as a voice call.
+          throw basicErr;
         }
       }
     }
@@ -359,20 +322,10 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     }
   }, []);
 
-  const triggerRealIceRestart = useCallback(async (allowRequestFallback = false) => {
+  const triggerRealIceRestart = useCallback(async () => {
     const peer = peerRef.current;
     if (!peer || !callIdRef.current) return;
-    if (!isCallerRef.current) {
-      if (allowRequestFallback) {
-        log('Requesting caller to perform ICE restart');
-        sendSignalRef.current?.({
-          callType: 'ice-restart-request',
-          callId: callIdRef.current,
-          callerId: callerIdRef.current || currentUserId,
-        });
-      }
-      return;
-    }
+    if (!isCallerRef.current) return; // Caller initiates ICE restart to prevent offer glare
     try {
       log('Performing real ICE restart offer across networks');
       const offer = await peer.createOffer({ iceRestart: true });
@@ -396,12 +349,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       getMediaStream(type, currentFacingModeRef.current),
       fetchIceServersConfig(),
     ]);
-    setHasTurn(hasTurnEntry(iceServers));
-    log('Acquired local media stream & ICE servers:', iceServers.length, 'hasTurn:', hasTurnEntry(iceServers));
+    log('Acquired local media stream & ICE servers:', iceServers.length);
 
     const peer = new RTCPeerConnection({
       iceServers,
-      iceCandidatePoolSize: 2,
+      iceCandidatePoolSize: 10,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
     });
@@ -422,7 +374,16 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     };
 
     peer.ontrack = (event) => {
-      log('Received remote track', event.track.kind, 'id:', event.track.id, 'muted:', event.track.muted);
+      log('Received remote track', event.track.kind, 'id:', event.track.id);
+      stopCallSounds();
+      setIsRinging(false);
+      callStateRef.current = 'connected';
+      setCallState('connected');
+
+      if (timeoutRef.current) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
 
       if (!remoteStreamRef.current) {
         remoteStreamRef.current = new MediaStream();
@@ -434,29 +395,15 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         remoteStreamRef.current.addTrack(event.track);
       }
 
-      // Keep the SAME MediaStream reference so <video>.srcObject never resets mid-call,
-      // and bump remoteMediaVersion so CallPanel re-checks newly added/unmuted tracks.
-      const notifyTrackChange = () => {
-        setRemoteStream(remoteStreamRef.current);
-        setRemoteMediaVersion((v) => v + 1);
+      const publishRemoteStream = () => {
+        if (!remoteStreamRef.current) return;
+        // Always emit a new MediaStream reference so React re-renders CallPanel immediately when video arrives
+        setRemoteStream(new MediaStream(remoteStreamRef.current.getTracks()));
       };
 
-      event.track.onunmute = () => {
-        notifyTrackChange();
-        if (
-          peer.iceConnectionState === 'connected' ||
-          peer.iceConnectionState === 'completed' ||
-          (event.track.kind === 'video' && !event.track.muted)
-        ) {
-          stopCallSounds();
-          setIsRinging(false);
-          callStateRef.current = 'connected';
-          setCallState('connected');
-        }
-      };
-      event.track.onmute = notifyTrackChange;
-      event.track.onended = notifyTrackChange;
-      notifyTrackChange();
+      event.track.onunmute = publishRemoteStream;
+      event.track.onended = publishRemoteStream;
+      publishRemoteStream();
 
       if (event.track.kind === 'video') {
         callTypeRef.current = 'video';
@@ -466,7 +413,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
     peer.oniceconnectionstatechange = () => {
       const state = peer.iceConnectionState;
-      setIceState(state);
       log('ICE connection state changed to', state);
       if (state === 'connected' || state === 'completed') {
         if (iceRestartTimerRef.current) {
@@ -482,15 +428,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         setCallState('connected');
         setIsRinging(false);
         stopCallSounds();
-      } else if (state === 'checking') {
-        if (isCallerRef.current && !iceRestartTimerRef.current) {
-          iceRestartTimerRef.current = window.setTimeout(() => {
-            iceRestartTimerRef.current = null;
-            if (peerRef.current && peerRef.current.iceConnectionState === 'checking') {
-              triggerRealIceRestart();
-            }
-          }, 15000);
-        }
       } else if (state === 'disconnected') {
         log('ICE disconnected, scheduling ICE restart check');
         if (!iceRestartTimerRef.current) {
@@ -531,19 +468,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
     stream.getTracks().forEach((track) => peer.addTrack(track, stream));
 
-    // Explicitly ensure bidirectional sendrecv when sending local video & audio tracks
-    if (typeof peer.getTransceivers === 'function') {
-      const hasLocalCam = stream.getVideoTracks().length > 0;
-      peer.getTransceivers().forEach((tr) => {
-        const kind = tr.sender?.track?.kind || tr.receiver?.track?.kind;
-        if (kind === 'video' && hasLocalCam && tr.direction !== 'sendrecv') {
-          try {
-            tr.direction = 'sendrecv';
-          } catch {}
-        }
-      });
-    }
-
     // Caller ensures a bidirectional video transceiver exists so audio calls can seamlessly upgrade to video
     if (!remoteOffer) {
       const hasVideoSender = peer.getSenders?.().some((s) => s.track?.kind === 'video');
@@ -554,11 +478,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           log('Transceiver add error:', tErr);
         }
       }
-    }
-
-    if (stream._cameraUnavailable && type === 'video') {
-      setIsMutedVideo(true);
-      setError('Camera unavailable or blocked — tap Video to retry camera access.');
     }
 
     peerRef.current = peer;
@@ -589,7 +508,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   const startCall = useCallback(async (type) => {
     log('Attempting to start call, current state:', callStateRef.current);
-    if (callStateRef.current !== 'idle' || peerRef.current) return;
+    if (callStateRef.current !== 'idle') return;
     try {
       setError('');
       isCallerRef.current = true;
@@ -602,6 +521,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       callerIdRef.current = currentUserId;
       seenCandidatesRef.current.clear();
       handledEventsRef.current.clear();
+      timeoutRef.current = window.setTimeout(() => closePeer(true), 60000);
 
       const peer = await createPeer(type, null);
       log('Peer created, creating offer');
@@ -634,15 +554,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       log('Cannot accept call: no valid offer signal available', offerSignal);
       return;
     }
-    if (acceptingCallIdRef.current === offerSignal.callId) {
-      log('Ignoring duplicate acceptCall for active offer ID', offerSignal.callId);
-      return;
-    }
-    if (peerRef.current && callIdRef.current === offerSignal.callId) {
-      log('Peer connection already established for offer ID', offerSignal.callId);
-      return;
-    }
-    acceptingCallIdRef.current = offerSignal.callId;
     try {
       log('Accepting call with offer ID', offerSignal.callId);
       isCallerRef.current = false;
@@ -697,15 +608,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         answer,
       });
 
-      if (localStreamRef.current?._cameraUnavailable) {
-        sendSignalRef.current?.({
-          callType: 'media-toggle',
-          callId: callIdRef.current,
-          mediaType: 'voice',
-          videoEnabled: false,
-        });
-      }
-
       pendingOfferRef.current = null;
     } catch (err) {
       console.error('Failed to accept call:', err);
@@ -747,7 +649,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
       setCallType('video');
       setIsMutedVideo(false);
-      setError('');
 
       if (peerRef.current) {
         const transceivers = peerRef.current.getTransceivers ? peerRef.current.getTransceivers() : [];
@@ -817,73 +718,56 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   }, [getVideoTrackOnly]);
 
   const switchCamera = useCallback(async () => {
-    if (!peerRef.current || !localStreamRef.current || isFlippingCamera) return;
-    setIsFlippingCamera(true);
-    const prevFacing = currentFacingModeRef.current || 'user';
-    const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
-    const oldVideoTracks = localStreamRef.current.getVideoTracks();
-    const currentDeviceId = oldVideoTracks[0]?.getSettings?.().deviceId || null;
+    if (!peerRef.current || !localStreamRef.current) return;
     let acquiredTrack = null;
-
     try {
-      // Mobile hardware only allows one open camera at a time:
-      // Stop existing tracks BEFORE opening the opposite camera!
-      oldVideoTracks.forEach((track) => {
-        try {
-          localStreamRef.current.removeTrack(track);
-          track.stop();
-        } catch {}
-      });
-      await new Promise((resolve) => setTimeout(resolve, 90));
+      const nextFacing = currentFacingModeRef.current === 'user' ? 'environment' : 'user';
+      const oldVideoTracks = localStreamRef.current.getVideoTracks();
+      const currentDeviceId = oldVideoTracks[0]?.getSettings?.().deviceId;
 
-      let result = await getVideoTrackOnly(nextFacing, currentDeviceId, false);
-      let appliedFacing = nextFacing;
-
-      // If no second camera exists or opening failed, restore previous camera so video stays alive
-      if (!result?.track) {
-        log('Opposite camera unavailable, restoring previous camera:', prevFacing);
-        result = await getVideoTrackOnly(prevFacing, null, false);
-        appliedFacing = prevFacing;
-      }
-
-      if (!result?.track) {
-        setError('Could not access camera. Check camera permissions.');
+      // Acquire and replace the camera before stopping the old track so a failed
+      // mobile camera change leaves the current video running.
+      const { track: newVideoTrack } = await getVideoTrackOnly(nextFacing, currentDeviceId);
+      if (!newVideoTrack) {
+        log('Could not obtain new camera track for facingMode', nextFacing);
+        setError('Could not switch camera. Check camera permissions and try again.');
         return;
       }
-
-      acquiredTrack = result.track;
-      acquiredTrack.enabled = !isMutedVideo;
-      localStreamRef.current.addTrack(acquiredTrack);
+      acquiredTrack = newVideoTrack;
+      newVideoTrack.enabled = !isMutedVideo;
+      localStreamRef.current.addTrack(newVideoTrack);
 
       const senders = peerRef.current.getSenders ? peerRef.current.getSenders() : [];
-      let videoSender = senders.find((s) => s.track && s.track.kind === 'video')
-        || senders.find((s) => !s.track);
+      let videoSender = senders.find((s) => s.track && s.track.kind === 'video');
+      if (!videoSender) {
+        videoSender = senders.find((s) => !s.track);
+      }
       if (videoSender && typeof videoSender.replaceTrack === 'function') {
-        await videoSender.replaceTrack(acquiredTrack);
-        log('Replaced sender video track to', appliedFacing);
+        await videoSender.replaceTrack(newVideoTrack);
+        log('Switched camera sender track to', nextFacing);
       } else if (typeof peerRef.current.addTrack === 'function') {
-        peerRef.current.addTrack(acquiredTrack, localStreamRef.current);
+        peerRef.current.addTrack(newVideoTrack, localStreamRef.current);
       }
 
-      currentFacingModeRef.current = appliedFacing;
-      setFacingMode(appliedFacing);
+      oldVideoTracks.forEach((track) => {
+        localStreamRef.current.removeTrack(track);
+        track.stop();
+      });
+      currentFacingModeRef.current = nextFacing;
+      setFacingMode(nextFacing);
       setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
       acquiredTrack = null;
       setError('');
-      log('Successfully switched camera to', appliedFacing);
+      log('Successfully switched camera to', nextFacing);
     } catch (err) {
       console.warn('Switch camera error:', err);
       if (acquiredTrack) {
-        try {
-          localStreamRef.current?.removeTrack(acquiredTrack);
-          acquiredTrack.stop();
-        } catch {}
+        localStreamRef.current?.removeTrack(acquiredTrack);
+        acquiredTrack.stop();
       }
-      setError('Could not switch camera on this device.');
-    } finally {
-      setIsFlippingCamera(false);
+      setError('Could not switch camera. Check camera permissions and try again.');
     }
-  }, [isMutedVideo, isFlippingCamera, getVideoTrackOnly]);
+  }, [isMutedVideo, getVideoTrackOnly]);
 
   const processIncomingSignal = useCallback(
     (signal) => {
@@ -995,17 +879,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       } else if (signal.callType === 'media-toggle') {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         log('Received media-toggle signal:', signal);
-        if (typeof signal.videoEnabled === 'boolean') {
-          setRemoteVideoEnabled(signal.videoEnabled);
-        }
         if (signal.videoEnabled) {
           callTypeRef.current = 'video';
           setCallType('video');
-        }
-      } else if (signal.callType === 'ice-restart-request') {
-        if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
-        if (isCallerRef.current) {
-          triggerRealIceRestart(false);
         }
       } else if (signal.callType === 'call-end') {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
@@ -1015,7 +891,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         closePeer(false);
       }
     },
-    [acceptCall, addIceCandidateSafe, autoAccept, closePeer, conversationId, currentUserId, stopCallSounds, t, triggerRealIceRestart]
+    [acceptCall, addIceCandidateSafe, autoAccept, closePeer, conversationId, currentUserId, stopCallSounds, t]
   );
 
   // Handle incoming signals passed via Chat's room WebSocket
@@ -1036,25 +912,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     return () => window.removeEventListener('giochat-call-signal', onGlobalCallSignal);
   }, [processIncomingSignal]);
 
-  const lastConvIdRef = useRef(conversationId);
-
-  // Reset peer/state cleanly only if user switches to a different conversation without unmounting Chat
-  useEffect(() => {
-    if (lastConvIdRef.current && String(lastConvIdRef.current) !== String(conversationId)) {
-      if (callStateRef.current !== 'idle') {
-        closePeer(false);
-      }
-      lastInitialOfferIdRef.current = null;
-      acceptingCallIdRef.current = null;
-      autoAcceptExecutedRef.current = false;
-    }
-    lastConvIdRef.current = conversationId;
-  }, [conversationId, closePeer]);
-
   // Initial auto-accept check if offer was preloaded in navigation state
   useEffect(() => {
-    if (initialOffer?.offer && autoAccept && !autoAcceptExecutedRef.current && lastInitialOfferIdRef.current !== initialOffer.callId) {
-      lastInitialOfferIdRef.current = initialOffer.callId;
+    if (initialOffer?.offer && autoAccept && !autoAcceptExecutedRef.current) {
       autoAcceptExecutedRef.current = true;
       callIdRef.current = initialOffer.callId;
       callerIdRef.current = initialOffer.callerId || initialOffer.senderId;
@@ -1073,18 +933,23 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     }
   }, [autoAccept, acceptCall, stopCallSounds, initialOffer]);
 
-  // Manual-only hangup: never auto-end unanswered calls; keep open until caller or callee taps End/Decline
+  // Ringing timeout for unanswered incoming calls
+  useEffect(() => {
+    if (callState !== 'incoming') return undefined;
+    const timeoutId = window.setTimeout(() => closePeer(true), 60000);
+    return () => window.clearTimeout(timeoutId);
+  }, [callState, closePeer]);
 
-  // Teardown cleanup only on true component unmount
+  // Teardown cleanup on page unmount / navigation
   useEffect(() => {
     return () => {
-      callSounds.stop();
+      stopCallSounds();
       const activeCallId = callIdRef.current || pendingOfferRef.current?.callId;
       if (callStateRef.current !== 'idle' && activeCallId) {
         sendSignalRef.current?.({
           callType: 'call-end',
           callId: activeCallId,
-          callerId: callerIdRef.current || pendingOfferRef.current?.callerId || currentUserIdRef.current,
+          callerId: callerIdRef.current || pendingOfferRef.current?.callerId || currentUserId,
           mediaType: callTypeRef.current || pendingOfferRef.current?.mediaType || 'voice',
           status: callStateRef.current === 'connected' ? 'completed' : 'missed',
         });
@@ -1094,7 +959,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
       if (iceRestartTimerRef.current) window.clearTimeout(iceRestartTimerRef.current);
     };
-  }, []);
+  }, [stopCallSounds, currentUserId]);
 
   return {
     callState,
@@ -1102,27 +967,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     isRinging,
     localStream,
     remoteStream,
-    remoteMediaVersion,
     error,
     isMutedAudio,
     isMutedVideo,
-    remoteVideoEnabled,
-    iceState,
-    hasTurn,
-    isFlippingCamera,
-    retryConnection: () => {
-      fetchIceServersConfig(true)
-        .then((servers) => {
-          setHasTurn(hasTurnEntry(servers));
-          if (peerRef.current && typeof peerRef.current.setConfiguration === 'function') {
-            try {
-              peerRef.current.setConfiguration({ iceServers: servers });
-            } catch {}
-          }
-        })
-        .catch(() => {});
-      triggerRealIceRestart(true);
-    },
     startCall,
     acceptCall: () => acceptCall(),
     endCall: () => closePeer(true),

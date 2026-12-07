@@ -6,16 +6,7 @@ import { formatLastSeenText, getUserActivitySummary, useRelativeTimeTick } from 
 import { useLanguage } from '../contexts/LanguageContext';
 import { markAsRead } from '../store/slices/chatSlice';
 
-function formatPreview(raw, t, status, initiatorId, currentUserId) {
-  if (status === 'PENDING') {
-    if (initiatorId != null && currentUserId != null && String(initiatorId) === String(currentUserId)) {
-      return '⏳ Friend request pending';
-    }
-    return '👋 Sent you a friend request';
-  }
-  if (status === 'DECLINED') {
-    return '❌ Request declined';
-  }
+function formatPreview(raw, t) {
   if (!raw) return t('startConversation');
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -24,7 +15,7 @@ function formatPreview(raw, t, status, initiatorId, currentUserId) {
     if (content.type === 'audio') return t('voiceMessage');
     if (content.type === 'image') return `📷 ${t('photo')}`;
     if (content.type === 'document' || content.type === 'file') return `📄 ${content.fileName || 'Document'}`;
-    if (content.type === 'call') return content.status === 'missed' ? `📞 Missed call` : `📞 Call`;
+    if (content.type === 'call') return '';
     if (content.text) return content.text;
     return raw;
   } catch {
@@ -74,8 +65,6 @@ export default function FriendCard({
 
   const avatarSrc = resolveAvatarUrl(friend?.avatarUrl || friend?.avatar, friend?.username);
   const displayName = friend?.displayName || presenceObj?.displayName || friend?.username || 'User';
-  const rawUnread = storedConversation?.unread ?? unreadCount;
-  const effectiveUnread = active ? 0 : rawUnread;
   const visibleLastMessage = storedConversation?.lastMessage ?? lastMessage;
   const visibleLastMessageAt = storedConversation?.lastMessageAt ?? lastMessageAt;
 
@@ -84,9 +73,6 @@ export default function FriendCard({
   const lastSeenTimestamp = presenceObj.lastSeen || lastSeenMap[String(friendId)] || friend?.lastSeen;
   const lastSeenRelative = !isOnline && lastSeenTimestamp ? formatLastSeenText(false, lastSeenTimestamp, statusStr) : null;
   const offlineActivity = !isOnline ? getUserActivitySummary(false, lastSeenTimestamp, statusStr) : null;
-
-  const effectiveStatus = storedConversation?.status || status;
-  const effectiveInitiatorId = storedConversation?.initiatorId ?? initiatorId;
 
   const handleClick = (e) => {
     if (conversationId) {
@@ -196,15 +182,14 @@ export default function FriendCard({
               <span className="typing-text">
                 <span className="typing-dots"><span>.</span><span>.</span><span>.</span></span> {t('typing')}
               </span>
-            ) : (visibleLastMessage || effectiveStatus === 'PENDING' || effectiveStatus === 'DECLINED') ? (
-              formatPreview(visibleLastMessage, t, effectiveStatus, effectiveInitiatorId, currentUserId)
+            ) : (visibleLastMessage && formatPreview(visibleLastMessage, t)) ? (
+              formatPreview(visibleLastMessage, t)
             ) : (
               <span className={`friend-status-pill ${statusType}`}>
                 {isOnline ? statusLabel : (offlineActivity?.label || statusLabel)}
               </span>
             )}
           </div>
-          {effectiveUnread > 0 && <div className="unread-badge">{effectiveUnread > 99 ? '99+' : effectiveUnread}</div>}
         </div>
 
         {!isOnline && !isTyping && lastSeenRelative && (

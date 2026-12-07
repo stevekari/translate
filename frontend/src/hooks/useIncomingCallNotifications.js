@@ -142,15 +142,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
                   }),
                 });
               }
-              setIncomingCall((prev) => {
-                if (prev && prev.callId === enrichedOffer.callId) {
-                  return {
-                    ...enrichedOffer,
-                    pendingIceCandidates: prev.pendingIceCandidates || enrichedOffer.pendingIceCandidates,
-                  };
-                }
-                return enrichedOffer;
-              });
+              setIncomingCall(enrichedOffer);
             }
           } catch (err) {
             console.warn('Signal parsing error', err);
@@ -381,16 +373,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
                 avatarUrl: signal.callerAvatarUrl || null,
               };
 
-              setIncomingCall((prev) => {
-                if (prev && prev.callId === signal.callId) {
-                  return {
-                    ...signal,
-                    friend: prev.friend || friend,
-                    pendingIceCandidates: prev.pendingIceCandidates || signal.pendingIceCandidates,
-                  };
-                }
-                return { ...signal, friend };
-              });
+              setIncomingCall({ ...signal, friend });
             }
           } catch (err) {
             console.warn('User direct call signal error', err);
@@ -482,6 +465,14 @@ export function useIncomingCallNotifications(userId, onMessage) {
     }
     setIncomingCall(null);
   }, [incomingCall]);
+
+  useEffect(() => {
+    if (!incomingCall) return undefined;
+    const timeoutId = window.setTimeout(() => {
+      declineCall();
+    }, 55000);
+    return () => window.clearTimeout(timeoutId);
+  }, [incomingCall?.callId, declineCall]);
 
   return { incomingCall, dismissCall, declineCall, clientRef };
 }

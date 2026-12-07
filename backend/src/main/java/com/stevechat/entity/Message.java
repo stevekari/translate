@@ -17,7 +17,6 @@ public class Message {
     @Column(nullable = false)
     private Long senderId;
 
-    @Lob
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 

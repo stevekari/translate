@@ -14,6 +14,18 @@ const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:global.stun.twilio.com:3478' },
 ];
 
+function mergeIceServers(...serverGroups) {
+  const seen = new Set();
+  return serverGroups.flat().filter((server) => {
+    if (!server?.urls) return false;
+    const urls = (Array.isArray(server.urls) ? server.urls : [server.urls]).slice().sort();
+    const key = JSON.stringify([urls, server.username || '', server.credential || '']);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 let cachedIceServersPromise = null;
 let cachedIceServersTimestamp = 0;
 
@@ -51,7 +63,7 @@ async function fetchIceServersConfig() {
       const res = await Promise.race([api.get('/calls/ice-servers'), timeoutPromise]);
       const backendServers = res?.data?.iceServers;
       if (Array.isArray(backendServers) && backendServers.length > 0) {
-        return backendServers;
+        return mergeIceServers(servers, backendServers);
       }
     } catch (err) {
       if (DEBUG) console.warn('[WebRTCCall] Using fallback STUN servers:', err?.message || err);

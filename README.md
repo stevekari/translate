@@ -18,7 +18,7 @@ cd backend
 mvn spring-boot:run
 ```
 
-Starts on **http://localhost:8080**. Uses an in-memory H2 database (data resets every restart) — console at `/h2-console` (JDBC URL: `jdbc:h2:mem:stevechat`).
+Starts on **http://localhost:8080**. Uses an in-memory H2 database by default (data resets every restart). Set `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` to connect to Supabase PostgreSQL.
 
 ## Running the frontend
 
@@ -50,7 +50,9 @@ The code expires after 10 minutes, can be requested once per minute for an email
 
 WebRTC can connect directly when both users' networks allow it. For reliable calls between different countries, mobile carriers, and restrictive Wi-Fi networks, configure a public TURN relay before building the frontend. Use a managed TURN provider or run coturn on a server with a public IP.
 
-Copy `frontend/.env.example` to `frontend/.env.production` and set:
+Configure TURN through the frontend build variables below or the backend provider settings documented in [backend/.env.example](./backend/.env.example). The client combines frontend and backend ICE servers; STUN-only servers cannot relay media when direct connections are blocked by a network.
+
+Set these variables in `frontend/.env.production` or pass them as Docker build arguments in the deployment command below:
 
 ```
 VITE_TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349
@@ -78,9 +80,9 @@ The values come from your TURN provider dashboard. Common options include Metere
 3. **Chat** → history loads once via `GET /conversations/{id}/messages`, then a STOMP-over-SockJS connection to `/ws` subscribes to `/topic/conversation.{id}` for live updates. Sending publishes to `/app/chat.send`; the server saves the message and broadcasts it to both participants.
 4. **Settings** → `PUT /users/me` updates username, avatar URL, and (with current password) the password.
 
-## Moving off H2
+## Database configuration
 
-When you're ready for a real database, point `application.properties` at MySQL/PostgreSQL and run `database/schema.sql` against it (it has a one-line note for the Postgres identity-column syntax difference). Set `spring.jpa.hibernate.ddl-auto=validate` once the schema is in place.
+The backend uses in-memory H2 locally unless a PostgreSQL JDBC URL is configured. To use Supabase, set `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` in the deployment environment or `backend/.env`; see [backend/.env.example](./backend/.env.example) for the expected URL format. Hibernate detects the database dialect from the URL and creates/updates tables on startup. Do not commit real database credentials.
 
 ## Notes
 

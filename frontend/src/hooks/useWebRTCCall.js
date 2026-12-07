@@ -100,6 +100,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const [error, setError] = useState('');
   const [isMutedAudio, setIsMutedAudio] = useState(false);
   const [isMutedVideo, setIsMutedVideo] = useState(false);
+  const [isRemoteVideoMuted, setIsRemoteVideoMuted] = useState(false);
   const [facingMode, setFacingMode] = useState('user');
 
   const callStateRef = useRef(callState);
@@ -168,6 +169,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     setIsRinging(false);
     setIsMutedAudio(false);
     setIsMutedVideo(false);
+    setIsRemoteVideoMuted(false);
     pendingOfferRef.current = null;
     pendingIceCandidatesRef.current = [];
     seenCandidatesRef.current.clear();
@@ -306,16 +308,18 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           },
         });
       } catch (err) {
-        log('Advanced video constraints failed, trying basic video:', err);
+        log('Advanced video constraints failed, trying basic facingMode:', err);
         try {
+          return await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+            video: { facingMode: { ideal: facingMode } },
+          });
+        } catch (facingErr) {
+          log('FacingMode video constraints failed, trying basic video:', facingErr);
           return await navigator.mediaDevices.getUserMedia({
             audio: audioConstraints,
             video: true,
           });
-        } catch (basicErr) {
-          // A video call must never be reported as video while sending audio only.
-          // Let the caller surface the media error and retry as a voice call.
-          throw basicErr;
         }
       }
     }
@@ -389,6 +393,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       log('Received remote track', event.track.kind, 'id:', event.track.id);
       stopCallSounds();
       setIsRinging(false);
+      if (event.track.kind === 'video') {
+        // A live video track means the remote camera is available. Do not keep
+        // the avatar overlay up while the browser is waiting for its first frame.
+        setIsRemoteVideoMuted(false);
+        callTypeRef.current = 'video';
+        setCallType('video');
+      }
       callStateRef.current = 'connected';
       setCallState('connected');
 
@@ -413,11 +424,19 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         setRemoteStream(new MediaStream(remoteStreamRef.current.getTracks()));
       };
 
-      event.track.onunmute = publishRemoteStream;
+      event.track.onunmute = () => {
+        if (event.track.kind === 'video') {
+          setIsRemoteVideoMuted(false);
+          callTypeRef.current = 'video';
+          setCallType('video');
+        }
+        publishRemoteStream();
+      };
+      event.track.onmute = publishRemoteStream;
       event.track.onended = publishRemoteStream;
       publishRemoteStream();
 
-      if (event.track.kind === 'video') {
+      if (event.track.kind === 'video' && (type === 'video' || !event.track.muted)) {
         callTypeRef.current = 'video';
         setCallType('video');
       }
@@ -473,12 +492,30 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     };
 
     // CRITICAL RFC 8829 rule:
-    // If Callee has remoteOffer, apply setRemoteDescription BEFORE adding local tracks so m-lines match 1-to-1.
+    // If Callee has remoteOffer, apply setRemoteDescription BEFORE attaching local tracks so m-lines match 1-to-1.
     if (remoteOffer) {
       await peer.setRemoteDescription(new RTCSessionDescription(remoteOffer));
+      const transceivers = peer.getTransceivers ? peer.getTransceivers() : [];
+      for (const track of stream.getTracks()) {
+        track.enabled = true;
+        const matchingTransceiver = transceivers.find(
+          (tr) => tr.receiver?.track?.kind === track.kind && !tr.sender?.track
+        );
+        if (matchingTransceiver?.sender && typeof matchingTransceiver.sender.replaceTrack === 'function') {
+          await matchingTransceiver.sender.replaceTrack(track);
+          try {
+            matchingTransceiver.direction = 'sendrecv';
+          } catch (_) {}
+        } else {
+          peer.addTrack(track, stream);
+        }
+      }
+    } else {
+      stream.getTracks().forEach((track) => {
+        track.enabled = true;
+        peer.addTrack(track, stream);
+      });
     }
-
-    stream.getTracks().forEach((track) => peer.addTrack(track, stream));
 
     // Caller ensures a bidirectional video transceiver exists so audio calls can seamlessly upgrade to video
     if (!remoteOffer) {
@@ -523,6 +560,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     if (callStateRef.current !== 'idle') return;
     try {
       setError('');
+      setIsMutedVideo(false);
+      setIsRemoteVideoMuted(false);
       isCallerRef.current = true;
       callStateRef.current = 'calling';
       setCallState('calling');
@@ -574,6 +613,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       callStateRef.current = 'connecting';
       setCallState('connecting');
       setError('');
+      setIsMutedVideo(false);
+      setIsRemoteVideoMuted(false);
 
       callIdRef.current = offerSignal.callId;
       callerIdRef.current = offerSignal.callerId || offerSignal.senderId;
@@ -673,7 +714,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         let needsRenegotiation = false;
         if (videoSender && typeof videoSender.replaceTrack === 'function') {
           await videoSender.replaceTrack(newTrack);
-          if (videoTransceiver && videoTransceiver.direction !== 'sendrecv') {
+          if (
+            videoTransceiver &&
+            (videoTransceiver.direction !== 'sendrecv' ||
+              (videoTransceiver.currentDirection &&
+                videoTransceiver.currentDirection !== 'sendrecv' &&
+                videoTransceiver.currentDirection !== 'sendonly'))
+          ) {
             try {
               videoTransceiver.direction = 'sendrecv';
               needsRenegotiation = true;
@@ -836,7 +883,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         log('Remote side received call');
       } else if (signal.callType === 'call-answer' && peerRef.current) {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
-        const ansKey = `answer-${signal.callId}-${signal.renegotiate ? signal.answer?.sdp?.slice(-24) : 'initial'}`;
+        const ansKey = `answer-${signal.callId}-${signal.renegotiate ? `${signal.answer?.sdp?.length || 0}-${signal.answer?.sdp?.slice(-32)}` : 'initial'}`;
         if (handledEventsRef.current.has(ansKey)) return;
         handledEventsRef.current.add(ansKey);
 
@@ -891,6 +938,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       } else if (signal.callType === 'media-toggle') {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         log('Received media-toggle signal:', signal);
+        if (typeof signal.videoEnabled === 'boolean') {
+          setIsRemoteVideoMuted(!signal.videoEnabled);
+        }
         if (signal.videoEnabled) {
           callTypeRef.current = 'video';
           setCallType('video');
@@ -982,6 +1032,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     error,
     isMutedAudio,
     isMutedVideo,
+    isRemoteVideoMuted,
     startCall,
     acceptCall: () => acceptCall(),
     endCall: () => closePeer(true),

@@ -829,7 +829,10 @@
 
 .messenger-pip-video.is-hidden,
 .whatsapp-pip-video.is-hidden {
-    display: none;
+    opacity: 0;
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
 }
 
 .messenger-pip-video.is-mirrored,

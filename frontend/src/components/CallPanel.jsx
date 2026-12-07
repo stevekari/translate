@@ -13,6 +13,7 @@ export default function CallPanel({
   currentUser,
   isMutedAudio = false,
   isMutedVideo = false,
+  isRemoteVideoMuted = false,
   facingMode = 'user',
   toggleMuteAudio,
   toggleMuteVideo,
@@ -24,6 +25,7 @@ export default function CallPanel({
   const [durationSec, setDurationSec] = useState(0);
   const [isSwapped, setIsSwapped] = useState(false);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [hasRemoteLiveTrack, setHasRemoteLiveTrack] = useState(false);
 
   const remoteAudioRef = useRef(null);
   const mainVideoRef = useRef(null);
@@ -53,17 +55,19 @@ export default function CallPanel({
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Detect whether remoteStream has an active video track
+  // Detect whether remoteStream has an active video track.
   useEffect(() => {
     if (!remoteStream) {
+      setHasRemoteLiveTrack(false);
       setHasRemoteVideo(false);
       return undefined;
     }
 
     const checkVideo = () => {
       const vTracks = remoteStream.getVideoTracks();
-      const active = vTracks.some((t) => t.enabled && t.readyState === 'live' && !t.muted);
-      setHasRemoteVideo(active);
+      const liveTrack = vTracks.some((track) => track.enabled && track.readyState === 'live');
+      setHasRemoteLiveTrack(liveTrack);
+      setHasRemoteVideo(!isRemoteVideoMuted && liveTrack);
     };
 
     checkVideo();
@@ -86,7 +90,7 @@ export default function CallPanel({
         track.removeEventListener('ended', checkVideo);
       });
     };
-  }, [remoteStream]);
+  }, [remoteStream, isRemoteVideoMuted]);
 
   // Keep remote audio track playing
   const attachRemoteAudio = useCallback(
@@ -107,8 +111,27 @@ export default function CallPanel({
     }
   }, [remoteStream]);
 
-  // Attach streams to main and PiP video elements based on isSwapped
+  const hasLocalVideo = Boolean(
+    localStream &&
+    localStream.getVideoTracks().some((track) => track.enabled && track.readyState === 'live') &&
+    !isMutedVideo
+  );
+  const hasLocalVideoTrack = Boolean(
+    localStream?.getVideoTracks().some((track) => track.readyState === 'live')
+  );
+  const showAnyVideo = videoCall || hasLocalVideo || hasRemoteVideo;
+
+  // Attach streams to main and PiP video elements based on isSwapped.
   // Keep video muted because remote audio is played separately by the audio element.
+  const handleVideoElementReady = useCallback(
+    (e) => {
+      const el = e?.currentTarget;
+      if (!el) return;
+      el.play().catch(() => {});
+    },
+    []
+  );
+
   useEffect(() => {
     const mainStream = isSwapped ? localStream : remoteStream;
     const pipStream = isSwapped ? remoteStream : localStream;
@@ -138,7 +161,7 @@ export default function CallPanel({
         pipVideoRef.current.srcObject = null;
       }
     }
-  }, [isSwapped, localStream, remoteStream]);
+  }, [isSwapped, localStream, remoteStream, showAnyVideo, connected, isRemoteVideoMuted]);
 
   // Keyboard answering when call is incoming
   useEffect(() => {
@@ -172,18 +195,21 @@ export default function CallPanel({
   const pipPersonAvatar = isSwapped ? friendAvatarSrc : myAvatarSrc;
   const pipPersonName = isSwapped ? friendDisplayName : myDisplayName;
 
-  const hasLocalVideo = Boolean(
-    localStream &&
-    localStream.getVideoTracks().some((t) => t.enabled && t.readyState === 'live') &&
-    !isMutedVideo
-  );
-  const hasLocalVideoTrack = Boolean(
-    localStream?.getVideoTracks().some((track) => track.readyState === 'live')
-  );
-
   const isMainVideoActive = isSwapped ? hasLocalVideo : Boolean(connected && hasRemoteVideo);
   const isPipVideoActive = isSwapped ? Boolean(connected && hasRemoteVideo) : hasLocalVideo;
-  const showAnyVideo = videoCall || hasLocalVideo || hasRemoteVideo;
+
+  const mainVideoSubtext = (() => {
+    if (connected) {
+      if (!showAnyVideo) return `${formatDuration(durationSec)} • Audio Call`;
+      if (isSwapped) return 'Camera is paused';
+      if (hasRemoteLiveTrack && !isRemoteVideoMuted) return 'Connecting camera...';
+      return 'Camera is paused';
+    }
+    if (connecting) return 'Connecting call...';
+    if (calling) return isRinging ? 'Ringing...' : 'Calling...';
+    if (incoming) return showAnyVideo ? 'Incoming Gio Video Call...' : 'Incoming Gio Audio Call...';
+    return 'Connecting...';
+  })();
 
   // Check if main video is displaying local front camera to apply mirroring
   const isMainLocalFront = isSwapped && facingMode === 'user';
@@ -243,7 +269,10 @@ export default function CallPanel({
             autoPlay
             playsInline
             muted
-            onLoadedMetadata={(e) => e.target.play().catch(() => {})}
+            onLoadedMetadata={handleVideoElementReady}
+            onLoadedData={handleVideoElementReady}
+            onPlaying={handleVideoElementReady}
+            onResize={handleVideoElementReady}
           />
         )}
 
@@ -269,17 +298,7 @@ export default function CallPanel({
             </div>
 
             <h3 className="messenger-photo-name">{bigPersonName}</h3>
-            <p className="messenger-photo-subtext">
-              {connected
-                ? (showAnyVideo ? 'Camera is paused' : `${formatDuration(durationSec)} • Audio Call`)
-                : connecting
-                  ? 'Connecting call...'
-                  : calling
-                  ? (isRinging ? 'Ringing...' : 'Calling...')
-                  : incoming
-                    ? (showAnyVideo ? 'Incoming Gio Video Call...' : 'Incoming Gio Audio Call...')
-                    : 'Connecting...'}
-            </p>
+            <p className="messenger-photo-subtext">{mainVideoSubtext}</p>
           </div>
         )}
 
@@ -305,7 +324,10 @@ export default function CallPanel({
               autoPlay
               playsInline
               muted
-              onLoadedMetadata={(e) => e.target.play().catch(() => {})}
+              onLoadedMetadata={handleVideoElementReady}
+              onLoadedData={handleVideoElementReady}
+              onPlaying={handleVideoElementReady}
+              onResize={handleVideoElementReady}
             />
 
             {!isPipVideoActive && (

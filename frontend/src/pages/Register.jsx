@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { register, checkDeletedAccount, extractAuthErrorMessage } from '../api/authApi';
+import { registerFirebaseEmailUser } from '../firebase';
 import { uploadMedia } from '../api/mediaApi';
 import { useLanguage } from '../contexts/LanguageContext';
 import GoogleSignInButton from '../components/GoogleSignInButton';
@@ -11,6 +12,7 @@ export default function Register({ onLogin }) {
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -102,7 +104,8 @@ export default function Register({ onLogin }) {
     }
 
     try {
-      const response = await register(username.trim(), email.trim(), password, name.trim(), avatarUrl || null);
+      const response = await register(username.trim(), email.trim(), password, name.trim(), avatarUrl || null, phoneNumber.trim() || null);
+      registerFirebaseEmailUser(email.trim(), password).catch(() => {});
       const uId = response?.user?.id || response?.userId;
       if (uId) {
         localStorage.removeItem(`gio_welcome_seen_${uId}`);
@@ -278,6 +281,14 @@ export default function Register({ onLogin }) {
           onChange={(e) => setEmail(e.target.value)}
           placeholder="your.email@example.com"
           required
+        />
+
+        <label>Phone number (optional, for SMS password recovery)</label>
+        <input
+          type="tel"
+          value={phoneNumber}
+          onChange={(e) => setPhoneNumber(e.target.value)}
+          placeholder="+233... or +1..."
         />
 
         {/* Security protection alert: Warning not to use original email password */}

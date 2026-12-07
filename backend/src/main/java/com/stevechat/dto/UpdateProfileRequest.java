@@ -8,6 +8,8 @@ public class UpdateProfileRequest {
     private String customStatus;
     private String preferredLanguage;
     private Boolean autoTranslate;
+    private String phoneNumber;
+    private String birthDate;
     private String currentPassword;
     private String newPassword;
 
@@ -31,6 +33,12 @@ public class UpdateProfileRequest {
 
     public Boolean getAutoTranslate() { return autoTranslate; }
     public void setAutoTranslate(Boolean autoTranslate) { this.autoTranslate = autoTranslate; }
+
+    public String getPhoneNumber() { return phoneNumber; }
+    public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+
+    public String getBirthDate() { return birthDate; }
+    public void setBirthDate(String birthDate) { this.birthDate = birthDate; }
 
     public String getCurrentPassword() { return currentPassword; }
     public void setCurrentPassword(String currentPassword) { this.currentPassword = currentPassword; }

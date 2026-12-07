@@ -48,6 +48,10 @@ public class PostDto {
     private List<LikerSummary> likedUsers;
     private int commentsCount;
     private LocalDateTime createdAt;
+    private Long targetUserId;
+    private String targetUsername;
+    private String targetDisplayName;
+    private String postType;
 
     public PostDto() {}
 
@@ -95,4 +99,16 @@ public class PostDto {
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public Long getTargetUserId() { return targetUserId; }
+    public void setTargetUserId(Long targetUserId) { this.targetUserId = targetUserId; }
+
+    public String getTargetUsername() { return targetUsername; }
+    public void setTargetUsername(String targetUsername) { this.targetUsername = targetUsername; }
+
+    public String getTargetDisplayName() { return targetDisplayName; }
+    public void setTargetDisplayName(String targetDisplayName) { this.targetDisplayName = targetDisplayName; }
+
+    public String getPostType() { return postType; }
+    public void setPostType(String postType) { this.postType = postType; }
 }

@@ -24,6 +24,7 @@ export default function CallPanel({
   const { t } = useLanguage();
   const [durationSec, setDurationSec] = useState(0);
   const [isSwapped, setIsSwapped] = useState(false);
+  const [pipCorner, setPipCorner] = useState('top-right'); // 'top-right' | 'bottom-right' | 'top-left' | 'bottom-left'
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [hasRemoteLiveTrack, setHasRemoteLiveTrack] = useState(false);
 
@@ -161,6 +162,14 @@ export default function CallPanel({
         pipVideoRef.current.srcObject = null;
       }
     }
+    const ensurePlaying = (el) => {
+      if (!el || !el.srcObject) return;
+      if (el.paused) {
+        el.play().catch(() => {});
+      }
+    };
+    ensurePlaying(mainVideoRef.current);
+    ensurePlaying(pipVideoRef.current);
   }, [isSwapped, localStream, remoteStream, showAnyVideo, connected, isRemoteVideoMuted]);
 
   // Keyboard answering when call is incoming
@@ -271,6 +280,7 @@ export default function CallPanel({
             muted
             onLoadedMetadata={handleVideoElementReady}
             onLoadedData={handleVideoElementReady}
+            onCanPlay={handleVideoElementReady}
             onPlaying={handleVideoElementReady}
             onResize={handleVideoElementReady}
           />
@@ -302,10 +312,10 @@ export default function CallPanel({
           </div>
         )}
 
-        {/* 4. Small Picture-in-Picture (PiP) Window (Messenger Floating Corner Card) */}
+        {/* 4. Small Picture-in-Picture (PiP) Window (Top or Bottom Corner Floating Card — Live Dual View) */}
         {showAnyVideo && (
           <div
-            className="messenger-pip-container"
+            className={`messenger-pip-container corner-${pipCorner}`}
             onClick={() => setIsSwapped((prev) => !prev)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
@@ -326,6 +336,7 @@ export default function CallPanel({
               muted
               onLoadedMetadata={handleVideoElementReady}
               onLoadedData={handleVideoElementReady}
+              onCanPlay={handleVideoElementReady}
               onPlaying={handleVideoElementReady}
               onResize={handleVideoElementReady}
             />
@@ -350,9 +361,24 @@ export default function CallPanel({
               </div>
             )}
 
+            <button
+              type="button"
+              className="messenger-pip-corner-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPipCorner((prev) =>
+                  prev.startsWith('top') ? 'bottom-right' : 'top-right'
+                );
+              }}
+              title={pipCorner.startsWith('top') ? 'Move to bottom corner' : 'Move to top corner'}
+              aria-label={pipCorner.startsWith('top') ? 'Move mini video to bottom corner' : 'Move mini video to top corner'}
+            >
+              <i className={`fa-solid ${pipCorner.startsWith('top') ? 'fa-arrow-down' : 'fa-arrow-up'}`} />
+            </button>
+
             <div className="messenger-pip-swap-badge">
               <i className="fa-solid fa-arrows-rotate" />
-              <span>Swap</span>
+              <span>{isSwapped ? friendDisplayName.split(' ')[0] : 'You'}</span>
             </div>
           </div>
         )}

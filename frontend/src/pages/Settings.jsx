@@ -32,6 +32,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
   const [username, setUsername] = useState(user?.username || '');
   const [displayName, setDisplayName] = useState(user?.displayName || user?.username || '');
   const [bio, setBio] = useState(user?.bio || '');
+  const [birthDate, setBirthDate] = useState(user?.birthDate || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -446,6 +447,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
           if (data.displayName) setDisplayName(data.displayName);
           if (data.username) setUsername(data.username);
           if (data.bio) setBio(data.bio);
+          if (data.birthDate) setBirthDate(data.birthDate);
           if (data.avatarUrl) setAvatarUrl(data.avatarUrl);
           if (data.preferredLanguage) setPreferredLanguage(data.preferredLanguage);
           if (data.autoTranslate !== undefined) setAutoTranslate(data.autoTranslate !== false);
@@ -460,6 +462,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
       if (!username) setUsername(user.username || '');
       if (!displayName) setDisplayName(user.displayName || user.username || '');
       if (!bio) setBio(user.bio || '');
+      if (!birthDate && user.birthDate) setBirthDate(user.birthDate);
       if (!avatarUrl) setAvatarUrl(user.avatarUrl || '');
       if (user.preferredLanguage) setPreferredLanguage(user.preferredLanguage || 'en');
       if (user.autoTranslate !== undefined) setAutoTranslate(user.autoTranslate !== false);
@@ -542,6 +545,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
         username: username.trim(),
         displayName: displayName.trim() || username.trim(),
         bio: bio.trim(),
+        birthDate: birthDate || '',
         avatarUrl: avatarUrl.trim(),
         customStatus: myStatus,
         preferredLanguage,
@@ -929,6 +933,18 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                 placeholder="Frontend & Java developer passionate about real-time apps..."
                 rows={3}
               />
+            </div>
+
+            <div className="fb-form-group">
+              <label>Birthday <span className="muted">(Optional — lets friends wish you Happy Birthday 🎂)</span></label>
+              <input
+                type="date"
+                className="fb-input"
+                value={birthDate}
+                max={new Date().toISOString().split('T')[0]}
+                onChange={(e) => setBirthDate(e.target.value)}
+              />
+              <span className="fb-field-hint">Mutual friends see your birthday celebration and can post wishes on your wall.</span>
             </div>
 
             <div className="fb-form-group">

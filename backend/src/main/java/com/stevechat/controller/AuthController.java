@@ -1,5 +1,6 @@
 package com.stevechat.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.stevechat.dto.AuthRequest;
 import com.stevechat.dto.AuthResponse;
 import com.stevechat.dto.GoogleAuthRequest;
@@ -9,10 +10,15 @@ import com.stevechat.entity.User;
 import com.stevechat.repository.DeletedAccountRepository;
 import com.stevechat.repository.UserRepository;
 import com.stevechat.security.JwtUtil;
+import com.stevechat.service.FirebaseTokenVerifierService;
 import com.stevechat.service.PasswordRecoveryService;
+import com.stevechat.service.SupabaseService;
+import io.jsonwebtoken.Claims;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -31,14 +37,19 @@ public class AuthController {
     private final com.stevechat.security.LoginAttemptService loginAttemptService;
     private final DeletedAccountRepository deletedAccountRepository;
     private final PasswordRecoveryService passwordRecoveryService;
+    private final SupabaseService supabaseService;
+    private final FirebaseTokenVerifierService firebaseTokenVerifierService;
 
+    @Autowired
     public AuthController(UserRepository userRepository,
                           PasswordEncoder passwordEncoder,
                           JwtUtil jwtUtil,
                           com.stevechat.security.PasswordValidator passwordValidator,
                           com.stevechat.security.LoginAttemptService loginAttemptService,
                           DeletedAccountRepository deletedAccountRepository,
-                          PasswordRecoveryService passwordRecoveryService) {
+                          PasswordRecoveryService passwordRecoveryService,
+                          SupabaseService supabaseService,
+                          FirebaseTokenVerifierService firebaseTokenVerifierService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
@@ -46,6 +57,8 @@ public class AuthController {
         this.loginAttemptService = loginAttemptService;
         this.deletedAccountRepository = deletedAccountRepository;
         this.passwordRecoveryService = passwordRecoveryService;
+        this.supabaseService = supabaseService;
+        this.firebaseTokenVerifierService = firebaseTokenVerifierService;
     }
 
     @GetMapping({"/health", "/status"})
@@ -53,19 +66,193 @@ public class AuthController {
         Map<String, Object> status = new HashMap<>();
         status.put("status", "UP");
         status.put("timestamp", System.currentTimeMillis());
+        if (supabaseService != null) {
+            status.put("supabase", supabaseService.getPublicStatus());
+        }
         return ResponseEntity.ok(status);
+    }
+
+    @PostMapping({"/firebase-login", "/auth/firebase-login"})
+    public ResponseEntity<?> firebaseLogin(@RequestBody Map<String, String> request) {
+        String idToken = request != null ? request.get("idToken") : null;
+        String rawPassword = request != null ? request.get("password") : null;
+        Claims claims = firebaseTokenVerifierService.verifyIdToken(idToken);
+        if (claims == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Invalid or expired Firebase authentication token."));
+        }
+
+        String email = claims.get("email", String.class);
+        if (email == null || email.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Firebase account has no verified email address."));
+        }
+        String cleanEmail = email.trim().toLowerCase();
+
+        User user = userRepository.findByEmail(cleanEmail).orElse(null);
+        if (user == null) {
+            String name = claims.get("name", String.class);
+            String baseUsername = (name != null && !name.isBlank())
+                    ? name.trim().replaceAll("[^a-zA-Z0-9_]", "").toLowerCase()
+                    : cleanEmail.split("@")[0].replaceAll("[^a-zA-Z0-9_]", "").toLowerCase();
+            if (baseUsername.isBlank()) baseUsername = "user";
+
+            String candidate = baseUsername;
+            int counter = 1;
+            while (userRepository.existsByUsername(candidate)) {
+                candidate = baseUsername + counter++;
+            }
+
+            String encodedPwd = passwordEncoder.encode(
+                    rawPassword != null && !rawPassword.isBlank() ? rawPassword : UUID.randomUUID().toString()
+            );
+            user = new User(candidate, cleanEmail, encodedPwd);
+            if (name != null && !name.isBlank()) user.setDisplayName(name.trim());
+            user.setAutoTranslate(true);
+            user.setAuthProvider("firebase");
+        } else if (rawPassword != null && !rawPassword.isBlank()) {
+            user.setPassword(passwordEncoder.encode(rawPassword));
+        }
+
+        user.setLastSeen(LocalDateTime.now());
+        user = userRepository.save(user);
+
+        String token = jwtUtil.generateToken(user.getUsername());
+        AuthResponse authResponse = new AuthResponse(token, user.getId(), user.getUsername(), user.getAvatarUrl(), user.getEmail(), user.getAuthProvider());
+        authResponse.setDisplayName(user.getDisplayName());
+        return ResponseEntity.ok(authResponse);
+    }
+
+    @PostMapping({"/firebase-recover", "/auth/firebase-recover"})
+    public ResponseEntity<?> firebaseRecover(@RequestBody Map<String, String> request) {
+        String idToken = request != null ? request.get("idToken") : null;
+        String newPassword = request != null ? request.get("newPassword") : null;
+        Claims claims = firebaseTokenVerifierService.verifyIdToken(idToken);
+        if (claims == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Invalid or expired Firebase verification."));
+        }
+
+        String verifiedPhone = claims.get("phone_number", String.class);
+        String verifiedEmail = claims.get("email", String.class);
+        Boolean emailVerified = claims.get("email_verified", Boolean.class);
+
+        User user = null;
+        if (verifiedEmail != null && !verifiedEmail.isBlank() && Boolean.TRUE.equals(emailVerified)) {
+            user = userRepository.findByEmail(verifiedEmail.trim().toLowerCase()).orElse(null);
+        }
+        if (user == null && verifiedPhone != null && !verifiedPhone.isBlank()) {
+            user = userRepository.findByPhoneNumber(verifiedPhone.trim()).orElse(null);
+        }
+        if (user == null) {
+            return ResponseEntity.status(404).body(Map.of("message", "No GioStex account is linked to this verified Firebase email or phone number."));
+        }
+
+        try {
+            passwordValidator.validate(newPassword, user.getUsername(), user.getEmail());
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+
+        user.setPassword(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+        return ResponseEntity.ok(Map.of("message", "Your password has been updated via Firebase verification. You can now sign in."));
+    }
+
+    @PostMapping({"/supabase", "/auth/supabase"})
+    public ResponseEntity<?> supabaseAuth(@RequestBody Map<String, String> request) {
+        if (supabaseService == null || !supabaseService.isConfigured()) {
+            return ResponseEntity.status(503).body(Map.of("error", "Supabase is not configured on the backend"));
+        }
+        String accessToken = request != null ? request.get("accessToken") : null;
+        if (accessToken == null || accessToken.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Supabase accessToken is required"));
+        }
+        JsonNode sbUser = supabaseService.verifyAccessToken(accessToken);
+        if (sbUser == null || !sbUser.hasNonNull("email")) {
+            return ResponseEntity.status(401).body(Map.of("error", "Invalid or expired Supabase session"));
+        }
+
+        String email = sbUser.get("email").asText("").trim().toLowerCase();
+        JsonNode metadata = sbUser.path("user_metadata");
+        String displayName = metadata.path("full_name").asText(metadata.path("name").asText("")).trim();
+        String photoUrl = metadata.path("avatar_url").asText(metadata.path("picture").asText("")).trim();
+
+        User user = userRepository.findByEmail(email).orElse(null);
+        boolean wasDeleted = false;
+        String welcomeBackMsg = null;
+        String deletedAtStr = null;
+
+        if (user == null) {
+            java.util.Optional<DeletedAccount> previouslyDeletedOpt = deletedAccountRepository.findTopByEmailOrderByDeletedAtDesc(email);
+            if (previouslyDeletedOpt.isPresent()) {
+                wasDeleted = true;
+                DeletedAccount da = previouslyDeletedOpt.get();
+                da.setLastReRegisteredAt(LocalDateTime.now());
+                da.setReRegistrationCount(da.getReRegistrationCount() != null ? da.getReRegistrationCount() + 1 : 1);
+                deletedAccountRepository.save(da);
+                deletedAtStr = da.getDeletedAt() != null ? da.getDeletedAt().toString() : null;
+                welcomeBackMsg = "Welcome back to GioStex! We detected you previously had an account with us that was deleted. We are glad to have you back!";
+            }
+
+            String baseUsername = !displayName.isBlank()
+                    ? displayName.replaceAll("[^a-zA-Z0-9_]", "").toLowerCase()
+                    : email.split("@")[0].replaceAll("[^a-zA-Z0-9_]", "").toLowerCase();
+            if (baseUsername.isBlank()) baseUsername = "user";
+
+            String candidateUsername = baseUsername;
+            int counter = 1;
+            while (userRepository.existsByUsername(candidateUsername)) {
+                candidateUsername = baseUsername + counter++;
+            }
+
+            user = new User(candidateUsername, email, passwordEncoder.encode(UUID.randomUUID().toString()));
+            if (!displayName.isBlank()) user.setDisplayName(displayName);
+            if (!photoUrl.isBlank()) {
+                user.setAvatarUrl(photoUrl.length() > 2000 ? photoUrl.substring(0, 2000) : photoUrl);
+            }
+            user.setAutoTranslate(true);
+            user.setPreviouslyDeleted(wasDeleted);
+            user.setAuthProvider("supabase");
+            user = userRepository.save(user);
+        } else {
+            user.setLastSeen(LocalDateTime.now());
+            user = userRepository.save(user);
+        }
+
+        String token = jwtUtil.generateToken(user.getUsername());
+        AuthResponse authResponse = new AuthResponse(token, user.getId(), user.getUsername(), user.getAvatarUrl(), user.getEmail(), user.getAuthProvider());
+        authResponse.setDisplayName(user.getDisplayName());
+        authResponse.setPreviouslyDeleted(wasDeleted);
+        authResponse.setWelcomeBackMessage(welcomeBackMsg);
+        authResponse.setPreviousDeletedAt(deletedAtStr);
+        return ResponseEntity.ok(authResponse);
     }
 
     @PostMapping("/password-reset/request")
     public ResponseEntity<?> requestPasswordReset(@RequestBody Map<String, String> request) {
-        return ResponseEntity.ok(Map.of("message", passwordRecoveryService.sendCode(request.get("email"))));
+        try {
+            String target = request != null
+                    ? (request.get("email") != null ? request.get("email") : request.get("identifier"))
+                    : null;
+            return ResponseEntity.ok(Map.of("message", passwordRecoveryService.sendCode(target)));
+        } catch (ResponseStatusException ex) {
+            return ResponseEntity.status(ex.getStatusCode())
+                    .body(Map.of("message", ex.getReason() != null ? ex.getReason() : "Could not send recovery code."));
+        }
     }
 
     @PostMapping("/password-reset/confirm")
     public ResponseEntity<?> confirmPasswordReset(@RequestBody Map<String, String> request) {
-        passwordRecoveryService.resetPassword(
-                request.get("email"), request.get("code"), request.get("newPassword"));
-        return ResponseEntity.ok(Map.of("message", "Your password has been updated. You can now sign in."));
+        try {
+            String target = request != null
+                    ? (request.get("email") != null ? request.get("email") : request.get("identifier"))
+                    : null;
+            String code = request != null ? request.get("code") : null;
+            String newPassword = request != null ? request.get("newPassword") : null;
+            passwordRecoveryService.resetPassword(target, code, newPassword);
+            return ResponseEntity.ok(Map.of("message", "Your password has been updated. You can now sign in."));
+        } catch (ResponseStatusException ex) {
+            return ResponseEntity.status(ex.getStatusCode())
+                    .body(Map.of("message", ex.getReason() != null ? ex.getReason() : "Could not reset password."));
+        }
     }
 
     @GetMapping({"/check-deleted", "/status/check-deleted"})
@@ -138,7 +325,7 @@ public class AuthController {
             da.setReRegistrationCount(da.getReRegistrationCount() != null ? da.getReRegistrationCount() + 1 : 1);
             deletedAccountRepository.save(da);
             deletedAtStr = da.getDeletedAt() != null ? da.getDeletedAt().toString() : null;
-            welcomeBackMsg = "Welcome back to Giochat! We detected you previously had an account with us that was deleted. We are glad to have you back!";
+            welcomeBackMsg = "Welcome back to GioStex! We detected you previously had an account with us that was deleted. We are glad to have you back!";
             System.out.println("[RE-REGISTER DETECTED] Person with email " + email + " (username @" + username
                     + ") previously deleted account on " + deletedAtStr + " and has now re-registered!");
         }
@@ -159,6 +346,17 @@ public class AuthController {
                 avatarUrl = avatarUrl.substring(0, 2000);
             }
             user.setAvatarUrl(avatarUrl);
+        }
+
+        if (request.getPhoneNumber() != null && !request.getPhoneNumber().trim().isBlank()) {
+            String cleanedPhone = request.getPhoneNumber().trim().replaceAll("[\\s\\-()]", "");
+            if (cleanedPhone.matches("^\\+?[0-9]{7,18}$")) {
+                user.setPhoneNumber(cleanedPhone.startsWith("+") ? cleanedPhone : "+" + cleanedPhone);
+            }
+        }
+
+        if (request.getBirthDate() != null && request.getBirthDate().trim().matches("^\\d{4}-\\d{2}-\\d{2}$")) {
+            user.setBirthDate(request.getBirthDate().trim());
         }
 
         user.setAutoTranslate(true);
@@ -186,7 +384,11 @@ public class AuthController {
             );
         }
 
-        User user = userRepository.findByUsername(username).orElse(null);
+        User user = userRepository.findByUsername(username)
+                .or(() -> username.contains("@")
+                        ? userRepository.findByEmail(username.toLowerCase())
+                        : java.util.Optional.empty())
+                .orElse(null);
 
         if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPassword())) {
             loginAttemptService.loginFailed(username);
@@ -239,7 +441,7 @@ public class AuthController {
                 da.setReRegistrationCount(da.getReRegistrationCount() != null ? da.getReRegistrationCount() + 1 : 1);
                 deletedAccountRepository.save(da);
                 deletedAtStr = da.getDeletedAt() != null ? da.getDeletedAt().toString() : null;
-                welcomeBackMsg = "Welcome back to Giochat! We detected you previously had an account with us that was deleted. We are glad to have you back!";
+                welcomeBackMsg = "Welcome back to GioStex! We detected you previously had an account with us that was deleted. We are glad to have you back!";
                 System.out.println("[RE-REGISTER DETECTED Google] Person with email " + email
                         + " previously deleted account on " + deletedAtStr + " and has now re-registered!");
             }

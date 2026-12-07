@@ -186,6 +186,62 @@ public class UserController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    private java.util.Set<Long> getAcceptedFriendIds(Long userId) {
+        List<Conversation> convs = conversationRepository.findByUserAIdOrUserBId(userId, userId);
+        java.util.Set<Long> friendIds = new java.util.LinkedHashSet<>();
+        for (Conversation c : convs) {
+            if (c == null || !"ACCEPTED".equalsIgnoreCase(c.getStatus())) continue;
+            Long otherId = userId.equals(c.getUserAId()) ? c.getUserBId() : c.getUserAId();
+            if (otherId == null || otherId.equals(userId)) continue;
+            if (!blockedUserRepository.existsByBlockerIdAndBlockedId(userId, otherId) &&
+                    !blockedUserRepository.existsByBlockerIdAndBlockedId(otherId, userId)) {
+                friendIds.add(otherId);
+            }
+        }
+        return friendIds;
+    }
+
+    @GetMapping("/{id}/mutual-friends")
+    public List<UserDto> getMutualFriends(@PathVariable Long id, Authentication auth) {
+        User me = currentUser(auth);
+        java.util.Set<Long> myFriends = getAcceptedFriendIds(me.getId());
+        if (myFriends.isEmpty()) return List.of();
+        if (me.getId().equals(id)) {
+            return userRepository.findAllById(myFriends).stream().map(UserDto::new).toList();
+        }
+        java.util.Set<Long> theirFriends = getAcceptedFriendIds(id);
+        myFriends.retainAll(theirFriends);
+        myFriends.remove(me.getId());
+        myFriends.remove(id);
+        if (myFriends.isEmpty()) return List.of();
+        return userRepository.findAllById(myFriends).stream().map(UserDto::new).toList();
+    }
+
+    @GetMapping("/birthdays")
+    public List<UserDto> getFriendBirthdays(Authentication auth) {
+        User me = currentUser(auth);
+        java.util.Set<Long> myFriends = getAcceptedFriendIds(me.getId());
+        if (myFriends.isEmpty()) return List.of();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        return userRepository.findAllById(myFriends).stream()
+                .filter(u -> {
+                    if (u.getBirthDate() == null || u.getBirthDate().length() < 10) return false;
+                    try {
+                        java.time.LocalDate dob = java.time.LocalDate.parse(u.getBirthDate().substring(0, 10));
+                        java.time.LocalDate nextBday = dob.withYear(today.getYear());
+                        if (nextBday.isBefore(today)) {
+                            nextBday = nextBday.plusYears(1);
+                        }
+                        long daysUntil = java.time.temporal.ChronoUnit.DAYS.between(today, nextBday);
+                        return daysUntil >= 0 && daysUntil <= 30;
+                    } catch (Exception ignored) {
+                        return false;
+                    }
+                })
+                .map(UserDto::new)
+                .toList();
+    }
+
     @GetMapping("/presence")
     public Map<Long, Map<String, Object>> getPresence() {
         Map<Long, String> statusMap = WebSocketEventListener.getUserStatuses();
@@ -247,6 +303,24 @@ public class UserController {
 
         if (request.getAutoTranslate() != null) {
             me.setAutoTranslate(request.getAutoTranslate());
+        }
+
+        if (request.getPhoneNumber() != null) {
+            String cleaned = request.getPhoneNumber().trim().replaceAll("[\\s\\-()]", "");
+            if (cleaned.isEmpty()) {
+                me.setPhoneNumber(null);
+            } else if (cleaned.matches("^\\+?[0-9]{7,18}$")) {
+                me.setPhoneNumber(cleaned.startsWith("+") ? cleaned : "+" + cleaned);
+            }
+        }
+
+        if (request.getBirthDate() != null) {
+            String bDate = request.getBirthDate().trim();
+            if (bDate.isEmpty()) {
+                me.setBirthDate(null);
+            } else if (bDate.matches("^\\d{4}-\\d{2}-\\d{2}$")) {
+                me.setBirthDate(bDate);
+            }
         }
 
         if (request.getNewPassword() != null && !request.getNewPassword().isBlank()) {

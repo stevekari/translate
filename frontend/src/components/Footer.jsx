@@ -21,13 +21,13 @@ export default function Footer() {
             <h4>{t('product')}</h4>
             <Link to="/friends">{t('friends')}</Link>
             <Link to="/settings">{t('settings')}</Link>
-            <a href="#features">{t('features')}</a>
+            <Link to="/about">{t('features')}</Link>
           </div>
           <div className="footer-col">
             <h4>{t('support')}</h4>
-            <a href="#">{t('helpCenter')}</a>
-            <a href="#">{t('privacy')}</a>
-            <a href="#">{t('terms')}</a>
+            <Link to="/legal">{t('helpCenter')}</Link>
+            <Link to="/privacy">{t('privacy')}</Link>
+            <Link to="/terms">{t('terms')}</Link>
           </div>
         </div>
 
@@ -44,7 +44,7 @@ export default function Footer() {
 
       <div className="footer-bottom">
         <p className="footer-copyright">
-          © {year} <span className="footer-brand-name">GioStex</span> • <a href="#privacy" onClick={(e) => e.preventDefault()}>Privacy</a> • <a href="#terms" onClick={(e) => e.preventDefault()}>Terms</a> • <a href="#ad-choices" onClick={(e) => e.preventDefault()}>Ad Choices</a> • <a href="#cookies" onClick={(e) => e.preventDefault()}>Cookies</a>
+          © {year} <span className="footer-brand-name">GioStex</span> • <Link to="/about">About</Link> • <Link to="/privacy">Privacy</Link> • <Link to="/terms">Terms</Link> • <Link to="/ad-choices">Ad Choices</Link> • <Link to="/cookies">Cookies</Link>
         </p>
         <p className="footer-made">{t('crafted')} <i className="fa-solid fa-heart"></i> by Steve</p>
       </div>

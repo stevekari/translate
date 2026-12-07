@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useWeather } from '../contexts/WeatherContext';
 
 export default function WeatherModal() {
@@ -11,57 +11,10 @@ export default function WeatherModal() {
     formatTemp,
     detectLocation,
     isDetecting,
-    selectCity,
-    searchCities,
-    savedCities,
-    isCitySaved,
-    toggleSaveCurrentCity,
-    removeCity,
     showWeatherModal,
     closeWeatherModal,
     tWeather,
   } = useWeather();
-
-  const [query, setQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [showDropdown, setShowDropdown] = useState(false);
-  const searchRef = useRef(null);
-
-  // Debounced search
-  useEffect(() => {
-    if (!query || query.trim().length < 2) {
-      setSearchResults([]);
-      setIsSearching(false);
-      return;
-    }
-
-    setIsSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const results = await searchCities(query);
-        setSearchResults(results);
-        setShowDropdown(true);
-      } catch (err) {
-        console.error('Search error:', err);
-      } finally {
-        setIsSearching(false);
-      }
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [query, searchCities]);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    function handleClickOutside(e) {
-      if (searchRef.current && !searchRef.current.contains(e.target)) {
-        setShowDropdown(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   // Keyboard shortcut: Esc to close modal
   useEffect(() => {
@@ -76,14 +29,6 @@ export default function WeatherModal() {
   }, [showWeatherModal, closeWeatherModal]);
 
   if (!showWeatherModal) return null;
-
-  const handleSelectSearchResult = (city) => {
-    selectCity(city);
-    setQuery('');
-    setShowDropdown(false);
-  };
-
-  const isCurrentSaved = weather ? isCitySaved(weather.cityName) : false;
 
   return (
     <div className="weather-modal-overlay" role="dialog" aria-modal="true" aria-label="Weather Forecast">
@@ -126,75 +71,30 @@ export default function WeatherModal() {
           </div>
         </div>
 
-        {/* Search & Location Detection Toolbar */}
+        {/* Current Location Detection Toolbar */}
         <div className="weather-search-toolbar">
-          <div className="weather-search-wrapper" ref={searchRef}>
-            <i className="fa-solid fa-magnifying-glass weather-search-icon"></i>
-            <input
-              type="text"
-              className="weather-search-input"
-              placeholder={tWeather('searchCityPlaceholder')}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setShowDropdown(true);
-              }}
-              onFocus={() => {
-                if (searchResults.length > 0) setShowDropdown(true);
-              }}
-              aria-label="Search city"
-            />
-            {query && (
-              <button
-                type="button"
-                className="weather-search-clear"
-                onClick={() => {
-                  setQuery('');
-                  setSearchResults([]);
-                }}
-                aria-label="Clear search"
-              >
-                <i className="fa-solid fa-circle-xmark"></i>
-              </button>
-            )}
-
-            {/* Autocomplete Dropdown */}
-            {showDropdown && (
-              <div className="weather-search-dropdown">
-                {isSearching && (
-                  <div className="weather-search-loading">
-                    <i className="fa-solid fa-circle-notch fa-spin"></i>
-                    <span>{tWeather('searchingCities')}</span>
-                  </div>
-                )}
-                {!isSearching && searchResults.length === 0 && query.trim().length >= 2 && (
-                  <div className="weather-search-empty">
-                    <span>{tWeather('noMatchingCities')}</span>
-                  </div>
-                )}
-                {!isSearching &&
-                  searchResults.map((city) => (
-                    <button
-                      key={city.id}
-                      type="button"
-                      className="weather-search-item"
-                      onClick={() => handleSelectSearchResult(city)}
-                    >
-                      <i className="fa-solid fa-location-dot"></i>
-                      <div className="weather-search-item-info">
-                        <strong>{city.name}</strong>
-                        <span>
-                          {city.admin1 ? `${city.admin1}, ` : ''}
-                          {city.country}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-              </div>
-            )}
+          <div
+            style={{
+              flex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              padding: '10px 14px',
+              borderRadius: '12px',
+              background: 'rgba(255, 255, 255, 0.05)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              color: '#e2e8f0',
+              fontSize: '0.9rem',
+            }}
+          >
+            <i className="fa-solid fa-location-dot" style={{ color: '#38bdf8' }} />
+            <span>
+              {weather
+                ? `${weather.cityName}${weather.country ? `, ${weather.country}` : ''}`
+                : tWeather('detecting')}
+            </span>
           </div>
 
-          {/* Detect Location Button */}
           <button
             type="button"
             className="weather-detect-btn"
@@ -222,35 +122,21 @@ export default function WeatherModal() {
           </div>
         )}
 
-        {/* Current Active Weather Hero */}
+        {/* Current Location Weather Hero */}
         {weather && (
           <div className="weather-hero-card">
             <div className="weather-hero-top">
               <div className="weather-location-details">
                 <div className="weather-city-heading">
                   <h2>{weather.cityName}</h2>
-                  {weather.isDetected && (
-                    <span className="weather-badge-gps" title="Detected via GPS location">
-                      <i className="fa-solid fa-location-arrow"></i> {tWeather('myLocation')}
-                    </span>
-                  )}
+                  <span className="weather-badge-gps" title="Live current location weather">
+                    <i className="fa-solid fa-location-arrow"></i> {tWeather('myLocation')}
+                  </span>
                 </div>
                 <p className="weather-country-name">
-                  {weather.country ? weather.country : 'Current Region'}
+                  {weather.country ? weather.country : 'Current Location'}
                 </p>
               </div>
-
-              {/* Add / Save to My Cities Button */}
-              <button
-                type="button"
-                className={`weather-save-city-btn ${isCurrentSaved ? 'saved' : ''}`}
-                onClick={toggleSaveCurrentCity}
-                title={isCurrentSaved ? tWeather('inMyCities') : tWeather('addToMyCities')}
-                aria-label={isCurrentSaved ? tWeather('inMyCities') : tWeather('addToMyCities')}
-              >
-                <i className={`fa-${isCurrentSaved ? 'solid' : 'regular'} fa-star`}></i>
-                <span>{isCurrentSaved ? tWeather('inMyCities') : tWeather('addToMyCities')}</span>
-              </button>
             </div>
 
             <div className="weather-hero-main">
@@ -269,7 +155,7 @@ export default function WeatherModal() {
               </div>
             </div>
 
-            {/* Quick Metrics (Humidity, Wind, High/Low) */}
+            {/* Quick Metrics (Humidity, Wind, High/Low, Rain Chance) */}
             <div className="weather-metrics-grid">
               <div className="weather-metric-item">
                 <i className="fa-solid fa-droplet metric-icon humidity"></i>
@@ -312,56 +198,7 @@ export default function WeatherModal() {
           </div>
         )}
 
-        {/* My Saved Cities Carousel / Section */}
-        <div className="weather-saved-section">
-          <div className="weather-saved-header">
-            <h4>
-              <i className="fa-solid fa-city"></i> {tWeather('myCities')} ({savedCities.length})
-            </h4>
-            <span className="weather-saved-tip">{tWeather('tapCityTip')}</span>
-          </div>
-
-          {savedCities.length === 0 ? (
-            <div className="weather-no-saved-cities">
-              <p>{tWeather('noSavedCities')}</p>
-            </div>
-          ) : (
-            <div className="weather-saved-chips-scroll">
-              {savedCities.map((city) => {
-                const isActive = weather && weather.cityName.toLowerCase() === city.name.toLowerCase();
-                return (
-                  <div
-                    key={city.id || city.name}
-                    className={`weather-city-chip ${isActive ? 'active' : ''}`}
-                    onClick={() => selectCity(city)}
-                  >
-                    <i className={city.conditionIcon || 'fa-solid fa-cloud-sun'}></i>
-                    <div className="weather-chip-info">
-                      <span className="weather-chip-name">{city.name}</span>
-                      {city.temp != null && (
-                        <span className="weather-chip-temp">{formatTemp(city.temp)}</span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      className="weather-chip-remove"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeCity(city.name);
-                      }}
-                      title={`Remove ${city.name}`}
-                      aria-label={`Remove ${city.name}`}
-                    >
-                      <i className="fa-solid fa-xmark"></i>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* 7-Day Forecast */}
+        {/* 7-Day Forecast for Current Location */}
         {weather?.forecast && weather.forecast.length > 0 && (
           <div className="weather-forecast-section">
             <div className="weather-forecast-header">

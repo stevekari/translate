@@ -29,6 +29,18 @@ public class Post {
     @Column(length = 20)
     private String language = "en";
 
+    @Column(name = "target_user_id")
+    private Long targetUserId;
+
+    @Column(length = 120)
+    private String targetUsername;
+
+    @Column(length = 160)
+    private String targetDisplayName;
+
+    @Column(length = 40)
+    private String postType = "normal"; // "normal", "birthday_wish", "wall_post"
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "post_likes", joinColumns = @JoinColumn(name = "post_id"))
     @Column(name = "user_id")
@@ -77,4 +89,16 @@ public class Post {
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public Long getTargetUserId() { return targetUserId; }
+    public void setTargetUserId(Long targetUserId) { this.targetUserId = targetUserId; }
+
+    public String getTargetUsername() { return targetUsername; }
+    public void setTargetUsername(String targetUsername) { this.targetUsername = targetUsername; }
+
+    public String getTargetDisplayName() { return targetDisplayName; }
+    public void setTargetDisplayName(String targetDisplayName) { this.targetDisplayName = targetDisplayName; }
+
+    public String getPostType() { return postType; }
+    public void setPostType(String postType) { this.postType = postType; }
 }

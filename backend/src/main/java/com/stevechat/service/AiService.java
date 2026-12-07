@@ -316,7 +316,7 @@ public class AiService {
 
     private String buildPrompt(String question, String context, String language) {
         StringBuilder sb = new StringBuilder();
-        sb.append("You are GioAI, a highly intelligent, accurate, and concise AI assistant inside GioChat.\n");
+        sb.append("You are GioAI, a highly intelligent, accurate, and concise AI assistant inside GioStex.\n");
         sb.append("CRITICAL INSTRUCTION: Provide a direct, correct, and SHORT answer in 1 to 2 sentences maximum.\n");
         sb.append("Never include introductory greetings (e.g. 'Hello', 'Sure!'), conversational filler, or disclaimers. Get straight to the correct answer.\n");
         sb.append("Language: ").append(language).append(".\n\n");
@@ -332,7 +332,7 @@ public class AiService {
 
         // Greetings
         if (qLower.equals("hi") || qLower.equals("hello") || qLower.startsWith("hi ") || qLower.startsWith("hello ") || qLower.contains("hey gioai") || qLower.contains("who are you")) {
-            return "Hello! I am GioAI, your intelligent AI assistant in GioChat. Ask me any question for a quick, direct answer.";
+            return "Hello! I am GioAI, your intelligent AI assistant in GioStex. Ask me any question for a quick, direct answer.";
         }
 
         // Reply generation
@@ -358,7 +358,7 @@ public class AiService {
             return "🌍 **Cross-Cultural Communication Tips:**\n\n" +
                     "1. **Start with a warm greeting:** In many cultures, a brief \"How are you doing today?\" before business or requests establishes mutual respect.\n" +
                     "2. **Mind the directness:** Some cultures appreciate concise, direct statements, while others value softer phrasing (e.g., *\"Could we perhaps explore...\"* instead of *\"We must...\"*).\n" +
-                    "3. **Leverage GioChat tools:** Tap the 🌍 **Translate** button on any message to see both original and translated text side-by-side to verify nuances!";
+                    "3. **Leverage GioStex tools:** Tap the 🌍 **Translate** button on any message to see both original and translated text side-by-side to verify nuances!";
         }
 
         // Translation assistance

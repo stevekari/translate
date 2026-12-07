@@ -41,6 +41,12 @@ public class User {
     @Column(length = 30)
     private String authProvider = "local";
 
+    @Column(length = 40)
+    private String phoneNumber;
+
+    @Column(length = 10)
+    private String birthDate; // YYYY-MM-DD
+
     private Boolean previouslyDeleted = false;
 
     private LocalDateTime createdAt = LocalDateTime.now();
@@ -94,6 +100,12 @@ public class User {
 
     public Boolean getPreviouslyDeleted() { return previouslyDeleted != null ? previouslyDeleted : false; }
     public void setPreviouslyDeleted(Boolean previouslyDeleted) { this.previouslyDeleted = previouslyDeleted; }
+
+    public String getPhoneNumber() { return phoneNumber; }
+    public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+
+    public String getBirthDate() { return birthDate; }
+    public void setBirthDate(String birthDate) { this.birthDate = birthDate; }
 
     public String getAuthProvider() { return authProvider != null ? authProvider : "local"; }
     public void setAuthProvider(String authProvider) { this.authProvider = authProvider; }

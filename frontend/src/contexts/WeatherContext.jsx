@@ -117,20 +117,24 @@ export function WeatherProvider({ children }) {
 
   // Fetch weather for a coordinate and city name
   const loadWeatherForCoords = useCallback(
-    async (lat, lon, cityName, countryName, isDetected = false) => {
+    async (lat, lon, cityName, countryName, isDetected = false, source = 'gps') => {
       setLoading(true);
       setError(null);
       try {
         const result = await fetchWeather(lat, lon, cityName, countryName, language);
         result.isDetected = isDetected;
+        result.source = source;
         setWeather(result);
-        saveLastLocation({
-          latitude: lat,
-          longitude: lon,
-          cityName: result.cityName,
-          country: result.country,
-          isDetected,
-        });
+        if (isDetected) {
+          saveLastLocation({
+            latitude: lat,
+            longitude: lon,
+            cityName: result.cityName,
+            country: result.country,
+            source,
+            isDetected: true,
+          });
+        }
         return result;
       } catch (err) {
         console.error('Failed to load weather:', err);
@@ -151,7 +155,7 @@ export function WeatherProvider({ children }) {
     [language]
   );
 
-  // Detect location using GPS or instant IP location
+  // Detect location using GPS or IP geolocation
   const detectLocation = useCallback(async () => {
     setIsDetecting(true);
     setError(null);
@@ -163,13 +167,16 @@ export function WeatherProvider({ children }) {
           detected.longitude,
           detected.cityName,
           detected.country,
-          true
+          true,
+          detected.source || 'gps'
         );
         return res;
       }
+      setError('Could not detect your current location. Please allow location permission in your browser and try again.');
+      return null;
     } catch (err) {
       console.warn('Geolocation detection failed:', err);
-      setError('Could not access your location. You can search for your city above.');
+      setError('Could not access your current location. Please allow location permission and try again.');
       return null;
     } finally {
       setIsDetecting(false);
@@ -228,18 +235,16 @@ export function WeatherProvider({ children }) {
   }, []);
 
   // Initialize weather on first load:
-  // Automatically detects and defaults to the user's current city living!
+  // Always detect and display weather for the user's current location.
   useEffect(() => {
     let isMounted = true;
 
     async function initWeather() {
-      // First, if there's a previously detected location, load it quickly
       const last = loadLastLocation();
-      if (last && last.latitude && last.longitude && last.isDetected) {
-        await loadWeatherForCoords(last.latitude, last.longitude, last.cityName, last.country, true);
+      if (last && last.latitude && last.longitude && last.isDetected && last.source === 'gps') {
+        await loadWeatherForCoords(last.latitude, last.longitude, last.cityName, last.country, true, 'gps');
       }
 
-      // Automatically detect and update to user's current city living
       try {
         const currentLiving = await detectCurrentLivingCity();
         if (isMounted && currentLiving) {
@@ -248,11 +253,14 @@ export function WeatherProvider({ children }) {
             currentLiving.longitude,
             currentLiving.cityName,
             currentLiving.country,
-            true
+            true,
+            currentLiving.source || 'gps'
           );
+        } else if (isMounted && !last?.isDetected) {
+          setError('Allow location access to load weather for your current location.');
         }
       } catch (e) {
-        console.warn('Could not auto-detect living city on mount:', e);
+        console.warn('Could not auto-detect current location on mount:', e);
       }
     }
 
@@ -262,6 +270,11 @@ export function WeatherProvider({ children }) {
       isMounted = false;
     };
   }, [loadWeatherForCoords]);
+
+  const openWeatherModal = useCallback(() => {
+    setShowWeatherModal(true);
+    detectLocation();
+  }, [detectLocation]);
 
   return (
     <WeatherContext.Provider
@@ -282,7 +295,7 @@ export function WeatherProvider({ children }) {
         removeCity,
         showWeatherModal,
         setShowWeatherModal,
-        openWeatherModal: () => setShowWeatherModal(true),
+        openWeatherModal,
         closeWeatherModal: () => setShowWeatherModal(false),
         tWeather,
         language,

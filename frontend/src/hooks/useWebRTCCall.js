@@ -63,12 +63,27 @@ async function fetchIceServersConfig() {
       const res = await Promise.race([api.get('/calls/ice-servers'), timeoutPromise]);
       const backendServers = res?.data?.iceServers;
       if (Array.isArray(backendServers) && backendServers.length > 0) {
-        return mergeIceServers(servers, backendServers);
+        const mergedServers = mergeIceServers(servers, backendServers);
+        const hasTurn = mergedServers.some((server) =>
+          (Array.isArray(server.urls) ? server.urls : [server.urls])
+            .some((url) => /^turns?:/i.test(String(url)))
+        );
+        if (!hasTurn) {
+          console.warn('[WebRTCCall] No TURN relay is configured. Calls may fail across restrictive or different networks.');
+        }
+        return mergedServers;
       }
     } catch (err) {
       if (DEBUG) console.warn('[WebRTCCall] Using fallback STUN servers:', err?.message || err);
     }
 
+    const hasFallbackTurn = servers.some((server) =>
+      (Array.isArray(server.urls) ? server.urls : [server.urls])
+        .some((url) => /^turns?:/i.test(String(url)))
+    );
+    if (!hasFallbackTurn) {
+      console.warn('[WebRTCCall] TURN credentials are unavailable. Calls may fail across restrictive or different networks.');
+    }
     return servers;
   })();
 
@@ -87,6 +102,10 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const handledEventsRef = useRef(new Set());
   const timeoutRef = useRef(null);
   const iceRestartTimerRef = useRef(null);
+  const iceRestartAnswerTimeoutRef = useRef(null);
+  const iceRestartInProgressRef = useRef(false);
+  const lastIceRestartAtRef = useRef(0);
+  const lastIceRestartRequestAtRef = useRef(0);
   const currentFacingModeRef = useRef('user');
   const callerIdRef = useRef(null);
   const isCallerRef = useRef(false);
@@ -145,6 +164,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       window.clearTimeout(iceRestartTimerRef.current);
       iceRestartTimerRef.current = null;
     }
+    if (iceRestartAnswerTimeoutRef.current) {
+      window.clearTimeout(iceRestartAnswerTimeoutRef.current);
+      iceRestartAnswerTimeoutRef.current = null;
+    }
+    iceRestartInProgressRef.current = false;
     if (notify && activeCallId) {
       sendSignalRef.current?.({
         callType: 'call-end',
@@ -342,6 +366,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     const peer = peerRef.current;
     if (!peer || !callIdRef.current) return;
     if (!isCallerRef.current) return; // Caller initiates ICE restart to prevent offer glare
+    if (iceRestartInProgressRef.current || peer.signalingState !== 'stable') return;
+    if (Date.now() - lastIceRestartAtRef.current < 4000) return;
+
+    iceRestartInProgressRef.current = true;
+    lastIceRestartAtRef.current = Date.now();
     try {
       log('Performing real ICE restart offer across networks');
       const offer = await peer.createOffer({ iceRestart: true });
@@ -354,10 +383,60 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         renegotiate: true,
         offer,
       });
+      if (iceRestartAnswerTimeoutRef.current) {
+        window.clearTimeout(iceRestartAnswerTimeoutRef.current);
+      }
+      iceRestartAnswerTimeoutRef.current = window.setTimeout(() => {
+        iceRestartAnswerTimeoutRef.current = null;
+        iceRestartInProgressRef.current = false;
+        if (peerRef.current === peer && peer.signalingState === 'have-local-offer') {
+          peer.setLocalDescription({ type: 'rollback' }).catch(() => {});
+        }
+      }, 12000);
     } catch (err) {
+      if (peer.signalingState === 'have-local-offer') {
+        await peer.setLocalDescription({ type: 'rollback' }).catch(() => {});
+      }
+      iceRestartInProgressRef.current = false;
       log('ICE restart offer failed:', err);
     }
   }, [currentUserId]);
+
+  const requestIceRestart = useCallback(() => {
+    const peer = peerRef.current;
+    if (!peer || !callIdRef.current) return;
+    if (isCallerRef.current) {
+      triggerRealIceRestart();
+      return;
+    }
+    if (Date.now() - lastIceRestartRequestAtRef.current < 4000) return;
+    lastIceRestartRequestAtRef.current = Date.now();
+    sendSignalRef.current?.({
+      callType: 'call-ice-restart-request',
+      callId: callIdRef.current,
+    });
+  }, [triggerRealIceRestart]);
+
+  // Mobile browsers often keep the page online while changing Wi-Fi/mobile
+  // network routes. Ask the caller to refresh ICE candidates after a route change.
+  useEffect(() => {
+    let timer = null;
+    const requestRestart = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        requestIceRestart();
+      }, 800);
+    };
+    const network = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    window.addEventListener('online', requestRestart);
+    network?.addEventListener?.('change', requestRestart);
+    return () => {
+      window.removeEventListener('online', requestRestart);
+      network?.removeEventListener?.('change', requestRestart);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [requestIceRestart]);
 
   const createPeer = useCallback(async (type, remoteOffer = null) => {
     log('Creating peer for type', type, 'hasRemoteOffer:', Boolean(remoteOffer));
@@ -369,6 +448,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
     const peer = new RTCPeerConnection({
       iceServers,
+      iceTransportPolicy: 'all',
       iceCandidatePoolSize: 10,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
@@ -446,6 +526,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       const state = peer.iceConnectionState;
       log('ICE connection state changed to', state);
       if (state === 'connected' || state === 'completed') {
+        iceRestartInProgressRef.current = false;
+        if (iceRestartAnswerTimeoutRef.current) {
+          window.clearTimeout(iceRestartAnswerTimeoutRef.current);
+          iceRestartAnswerTimeoutRef.current = null;
+        }
         if (iceRestartTimerRef.current) {
           window.clearTimeout(iceRestartTimerRef.current);
           iceRestartTimerRef.current = null;
@@ -465,13 +550,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           iceRestartTimerRef.current = window.setTimeout(() => {
             iceRestartTimerRef.current = null;
             if (peerRef.current && (peerRef.current.iceConnectionState === 'disconnected' || peerRef.current.iceConnectionState === 'failed')) {
-              triggerRealIceRestart();
+              requestIceRestart();
             }
           }, 3500);
         }
       } else if (state === 'failed') {
-        log('ICE failed, triggering ICE restart immediately');
-        triggerRealIceRestart();
+        log('ICE failed, requesting ICE restart');
+        requestIceRestart();
       }
     };
 
@@ -486,8 +571,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         stopCallSounds();
         callSounds.playConnectedSound();
       } else if (state === 'failed') {
-        log('Peer connection failed, triggering real ICE restart');
-        triggerRealIceRestart();
+        log('Peer connection failed, requesting ICE restart');
+        requestIceRestart();
       }
     };
 
@@ -503,6 +588,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         );
         if (matchingTransceiver?.sender && typeof matchingTransceiver.sender.replaceTrack === 'function') {
           await matchingTransceiver.sender.replaceTrack(track);
+          if (typeof matchingTransceiver.sender.setStreams === 'function') {
+            matchingTransceiver.sender.setStreams(stream);
+          }
           try {
             matchingTransceiver.direction = 'sendrecv';
           } catch (_) {}
@@ -535,7 +623,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     callTypeRef.current = type;
     setCallType(type);
     return peer;
-  }, [getMediaStream, stopCallSounds, triggerRealIceRestart]);
+  }, [getMediaStream, stopCallSounds, requestIceRestart]);
 
   const addIceCandidateSafe = useCallback(async (peer, rawCandidate) => {
     if (!peer || !rawCandidate || !rawCandidate.candidate) return;
@@ -562,6 +650,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       setError('');
       setIsMutedVideo(false);
       setIsRemoteVideoMuted(false);
+      iceRestartInProgressRef.current = false;
+      lastIceRestartAtRef.current = 0;
+      lastIceRestartRequestAtRef.current = 0;
       isCallerRef.current = true;
       callStateRef.current = 'calling';
       setCallState('calling');
@@ -615,6 +706,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       setError('');
       setIsMutedVideo(false);
       setIsRemoteVideoMuted(false);
+      iceRestartInProgressRef.current = false;
+      lastIceRestartAtRef.current = 0;
+      lastIceRestartRequestAtRef.current = 0;
 
       callIdRef.current = offerSignal.callId;
       callerIdRef.current = offerSignal.callerId || offerSignal.senderId;
@@ -881,6 +975,10 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         }
       } else if (signal.callType === 'call-received' && signal.callId === callIdRef.current) {
         log('Remote side received call');
+      } else if (signal.callType === 'call-ice-restart-request' &&
+        signal.callId === callIdRef.current && isCallerRef.current) {
+        log('Remote side requested ICE restart after a network change');
+        triggerRealIceRestart();
       } else if (signal.callType === 'call-answer' && peerRef.current) {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         const ansKey = `answer-${signal.callId}-${signal.renegotiate ? `${signal.answer?.sdp?.length || 0}-${signal.answer?.sdp?.slice(-32)}` : 'initial'}`;
@@ -890,8 +988,14 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         log('Received call-answer signal');
         stopCallSounds();
         setIsRinging(false);
-        callStateRef.current = 'connecting';
-        setCallState('connecting');
+        const alreadyConnected =
+          peerRef.current.iceConnectionState === 'connected' ||
+          peerRef.current.iceConnectionState === 'completed' ||
+          peerRef.current.connectionState === 'connected';
+        if (!signal.renegotiate && !alreadyConnected) {
+          callStateRef.current = 'connecting';
+          setCallState('connecting');
+        }
 
         if (timeoutRef.current) {
           window.clearTimeout(timeoutRef.current);
@@ -912,6 +1016,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
               await peerRef.current.addIceCandidate(candidate).catch(() => {});
             }
             pendingIceCandidatesRef.current = [];
+            if (signal.renegotiate) {
+              iceRestartInProgressRef.current = false;
+              if (iceRestartAnswerTimeoutRef.current) {
+                window.clearTimeout(iceRestartAnswerTimeoutRef.current);
+                iceRestartAnswerTimeoutRef.current = null;
+              }
+            }
             setIsRinging(false);
             stopCallSounds();
             if (!signal.renegotiate) callSounds.playConnectedSound();
@@ -953,7 +1064,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         closePeer(false);
       }
     },
-    [acceptCall, addIceCandidateSafe, autoAccept, closePeer, conversationId, currentUserId, stopCallSounds, t]
+    [acceptCall, addIceCandidateSafe, autoAccept, closePeer, conversationId, currentUserId, stopCallSounds, t, triggerRealIceRestart]
   );
 
   // Handle incoming signals passed via Chat's room WebSocket

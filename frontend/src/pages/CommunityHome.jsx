@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { getPosts, createPost, toggleLikePost, getPostComments, addComment, toggleLikeComment, deletePost } from '../api/postApi';
 import { startConversation, quickTranslate, getMyConversations, deleteConversationWithUser, sendMessageRest } from '../api/conversationApi';
-import { blockUser, unblockUser } from '../api/userApi';
+import { blockUser, unblockUser, getFriendBirthdays } from '../api/userApi';
 import { uploadMedia } from '../api/mediaApi';
 import { resolveBackendUrl } from '../utils/apiBaseUrl';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
 import { getUserActivitySummary, useRelativeTimeTick } from '../utils/timeAgo';
+import { isBirthdayToday } from '../utils/birthday';
 import { useLanguage } from '../contexts/LanguageContext';
 import GioCameraModal from '../components/GioCameraModal';
 import MediaLightbox from '../components/MediaLightbox';
@@ -334,6 +335,9 @@ export default function CommunityHome({ user }) {
   // Right-click context menu & Friend Profile Modal
   const [friendContextMenu, setFriendContextMenu] = useState({ visible: false, x: 0, y: 0, friend: null });
   const [selectedProfileUser, setSelectedProfileUser] = useState(null);
+  const [friendBirthdays, setFriendBirthdays] = useState([]);
+  const [wishingFriendId, setWishingFriendId] = useState(null);
+  const [wishedFriendIds, setWishedFriendIds] = useState({});
 
   const handleFriendContextMenu = (e, targetFriend) => {
     e.preventDefault();
@@ -390,6 +394,9 @@ export default function CommunityHome({ user }) {
               username: u.username,
               displayName: u.displayName || u.username,
               avatarUrl: u.avatarUrl,
+              birthDate: u.birthDate || null,
+              birthdayToday: Boolean(u.birthdayToday),
+              preferredLanguage: u.preferredLanguage || 'en',
               conversationId: c.conversationId,
               lastMessage: c.lastMessage,
             });
@@ -397,6 +404,13 @@ export default function CommunityHome({ user }) {
         }
 
         if (active) setFriendsList(list);
+        getFriendBirthdays()
+          .then((bdays) => {
+            if (active && Array.isArray(bdays)) {
+              setFriendBirthdays(bdays);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         console.error('Failed to load friends for sidebar:', err);
       } finally {
@@ -1111,8 +1125,46 @@ export default function CommunityHome({ user }) {
 
   const myPosts = useMemo(() => {
     if (!currentUserId) return [];
-    return regularPosts.filter((p) => String(p.userId) === String(currentUserId));
+    return regularPosts.filter(
+      (p) => String(p.userId) === String(currentUserId) || String(p.targetUserId) === String(currentUserId)
+    );
   }, [regularPosts, currentUserId]);
+
+  const birthdaysToday = useMemo(() => {
+    const map = new Map();
+    [...friendsList, ...friendBirthdays].forEach((f) => {
+      if (f && isBirthdayToday(f) && f.id != null) {
+        map.set(String(f.id), f);
+      }
+    });
+    return Array.from(map.values());
+  }, [friendsList, friendBirthdays]);
+
+  const handleWishHappyBirthdayOnWall = async (targetFriend, e) => {
+    if (e) e.stopPropagation();
+    const fId = targetFriend?.id || targetFriend?.userId;
+    if (!fId || wishingFriendId === String(fId) || !isBirthdayToday(targetFriend)) return;
+    const fName = targetFriend.displayName || targetFriend.username;
+    try {
+      setWishingFriendId(String(fId));
+      const created = await createPost({
+        content: `Happy Birthday ${fName}! 🎂🎉🥳 Wishing you endless joy, great health, and an unforgettable year ahead!`,
+        targetUserId: fId,
+        postType: 'birthday_wish',
+        language: targetFriend.preferredLanguage || currentLang || 'en',
+      });
+      if (created) {
+        setPosts((prev) => [created, ...prev]);
+        window.dispatchEvent(new CustomEvent('giochat-posts-updated', { detail: created }));
+      }
+      setWishedFriendIds((prev) => ({ ...prev, [String(fId)]: true }));
+    } catch (err) {
+      console.error('Failed to post birthday wish:', err);
+      alert('Could not post birthday wish right now. Make sure you are accepted friends.');
+    } finally {
+      setWishingFriendId(null);
+    }
+  };
 
   const myPhotosCount = useMemo(() => {
     return myPosts.filter((p) => p.mediaType === 'image').length;
@@ -1156,6 +1208,9 @@ export default function CommunityHome({ user }) {
     if (filter === 'image') {
       return regularPosts.filter((p) => p.mediaType === 'image');
     }
+    if (filter === 'birthdays') {
+      return regularPosts.filter((p) => p.postType === 'birthday_wish');
+    }
     return regularPosts;
   }, [regularPosts, filter, myPosts]);
 
@@ -1182,6 +1237,16 @@ export default function CommunityHome({ user }) {
     if (filter === 'image') {
       return regularPosts
         .filter((p) => p.mediaType === 'image')
+        .map((p) => ({
+          type: 'post',
+          post: p,
+          timestamp: getPostTimestamp(p),
+          id: `post-${p.id}`,
+        }));
+    }
+    if (filter === 'birthdays') {
+      return regularPosts
+        .filter((p) => p.postType === 'birthday_wish')
         .map((p) => ({
           type: 'post',
           post: p,
@@ -1748,6 +1813,15 @@ export default function CommunityHome({ user }) {
 
         <button
           type="button"
+          className={`filter-tab ${filter === 'birthdays' ? 'active' : ''}`}
+          onClick={() => setFilter('birthdays')}
+          title="Birthday wishes and celebrations on friends' walls"
+        >
+          <span>🎂 Birthdays</span>
+        </button>
+
+        <button
+          type="button"
           className={`filter-tab mobile-only-friends-tab ${filter === 'friends' ? 'active' : ''}`}
           onClick={() => setFilter('friends')}
           title="See all your friends"
@@ -1864,6 +1938,93 @@ export default function CommunityHome({ user }) {
             </p>
           </div>
         )}
+        {birthdaysToday.length > 0 && filter !== 'news' && (
+          <div
+            style={{
+              marginBottom: '14px',
+              padding: '14px 16px',
+              borderRadius: '16px',
+              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(236, 72, 153, 0.16))',
+              border: '1px solid rgba(251, 191, 36, 0.38)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, color: '#fbbf24' }}>
+              <span>🎂</span>
+              <span>Friends Celebrating Today</span>
+            </div>
+            {birthdaysToday.map((bFriend) => {
+              const bfName = bFriend.displayName || bFriend.username;
+              const wished = Boolean(wishedFriendIds[String(bFriend.id)]);
+              return (
+                <div
+                  key={bFriend.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+                    onClick={() => setSelectedProfileUser(bFriend)}
+                  >
+                    <img
+                      src={resolveAvatarUrl(bFriend.avatarUrl, bfName)}
+                      alt={bfName}
+                      style={{ width: 38, height: 38, borderRadius: '50%', objectFit: 'cover' }}
+                      onError={(e) => handleAvatarError(e, bfName)}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>{bfName}</div>
+                      <div style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>It&apos;s @{bFriend.username}&apos;s birthday today! 🎉</div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      disabled={wishingFriendId === String(bFriend.id) || wished}
+                      onClick={(e) => handleWishHappyBirthdayOnWall(bFriend, e)}
+                      style={{
+                        border: 'none',
+                        borderRadius: '9999px',
+                        padding: '7px 14px',
+                        background: wished ? '#22c55e' : 'linear-gradient(135deg, #f59e0b, #ec4899)',
+                        color: '#fff',
+                        fontWeight: 700,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {wished ? '✓ Wished on Wall' : wishingFriendId === String(bFriend.id) ? 'Sending...' : '🎂 Wish on Wall'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenChat(bFriend)}
+                      style={{
+                        border: '1px solid rgba(255,255,255,0.2)',
+                        borderRadius: '9999px',
+                        padding: '7px 12px',
+                        background: 'rgba(255,255,255,0.08)',
+                        color: '#fff',
+                        fontWeight: 600,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      💬 Send DM
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {filter === 'news' ? (
           <HomeNewsFeed user={user} />
         ) : (
@@ -2106,6 +2267,45 @@ export default function CommunityHome({ user }) {
                           </>
                         ) : (
                           <span className="author-display-name">@{post.username}</span>
+                        )}
+                        {post.targetUsername && String(post.targetUserId) !== String(post.userId) && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedProfileUser({
+                                id: post.targetUserId,
+                                username: post.targetUsername,
+                                displayName: post.targetDisplayName || post.targetUsername,
+                              });
+                            }}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              padding: 0,
+                              color: '#38bdf8',
+                              fontWeight: 600,
+                              fontSize: '0.84rem',
+                              cursor: 'pointer',
+                            }}
+                            title={`View @${post.targetUsername}'s wall`}
+                          >
+                            ▸ @{post.targetUsername}
+                          </button>
+                        )}
+                        {post.postType === 'birthday_wish' && (
+                          <span
+                            style={{
+                              padding: '2px 8px',
+                              borderRadius: '9999px',
+                              background: 'rgba(236, 72, 153, 0.18)',
+                              color: '#f472b6',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            🎂 Happy Birthday
+                          </span>
                         )}
                         {post.language && (
                           <span className="post-lang-badge">
@@ -2625,6 +2825,16 @@ export default function CommunityHome({ user }) {
                       </span>
                     </div>
                     <div className="friend-actions-group x-right-actions">
+                      {isBirthdayToday(friend) && (
+                        <button
+                          type="button"
+                          className="x-right-msg-pill"
+                          title={`Wish ${friend.displayName || friend.username} Happy Birthday on their wall`}
+                          onClick={(e) => handleWishHappyBirthdayOnWall(friend, e)}
+                        >
+                          {wishedFriendIds[String(friend.id)] ? '✓' : '🎂'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="x-right-msg-pill"

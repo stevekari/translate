@@ -15,8 +15,13 @@ public class GioChatApplication {
     @Bean
     public CommandLineRunner updateSchema(JdbcTemplate jdbcTemplate) {
         return args -> {
-            try {
-                jdbcTemplate.execute("ALTER TABLE users ALTER COLUMN avatar_url VARCHAR(2048)");
+            try (var conn = jdbcTemplate.getDataSource().getConnection()) {
+                String dbProduct = conn.getMetaData().getDatabaseProductName();
+                if (dbProduct != null && dbProduct.toLowerCase().contains("postgres")) {
+                    jdbcTemplate.execute("ALTER TABLE users ALTER COLUMN avatar_url TYPE VARCHAR(2048)");
+                } else {
+                    jdbcTemplate.execute("ALTER TABLE users ALTER COLUMN avatar_url VARCHAR(2048)");
+                }
             } catch (Exception ignored) {
                 // Table or column might already be updated or dialect difference
             }

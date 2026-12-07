@@ -19,6 +19,8 @@ public class UserDto {
     private LocalDateTime createdAt;
     private String authProvider;
     private Boolean previouslyDeleted;
+    private String birthDate;
+    private Boolean birthdayToday;
     private String token;
 
     public UserDto() {}
@@ -44,6 +46,19 @@ public class UserDto {
             this.createdAt = user.getCreatedAt();
             this.authProvider = user.getAuthProvider();
             this.previouslyDeleted = user.getPreviouslyDeleted();
+            this.birthDate = user.getBirthDate();
+            this.birthdayToday = isBirthdayTodayValue(user.getBirthDate());
+        }
+    }
+
+    private boolean isBirthdayTodayValue(String dateStr) {
+        if (dateStr == null || dateStr.length() < 10) return false;
+        try {
+            java.time.LocalDate dob = java.time.LocalDate.parse(dateStr.substring(0, 10));
+            java.time.LocalDate today = java.time.LocalDate.now();
+            return dob.getMonthValue() == today.getMonthValue() && dob.getDayOfMonth() == today.getDayOfMonth();
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
@@ -86,6 +101,12 @@ public class UserDto {
 
     public Boolean getPreviouslyDeleted() { return previouslyDeleted != null ? previouslyDeleted : false; }
     public void setPreviouslyDeleted(Boolean previouslyDeleted) { this.previouslyDeleted = previouslyDeleted; }
+
+    public String getBirthDate() { return birthDate; }
+    public void setBirthDate(String birthDate) { this.birthDate = birthDate; }
+
+    public Boolean getBirthdayToday() { return birthdayToday != null ? birthdayToday : false; }
+    public void setBirthdayToday(Boolean birthdayToday) { this.birthdayToday = birthdayToday; }
 
     public String getToken() { return token; }
     public void setToken(String token) { this.token = token; }

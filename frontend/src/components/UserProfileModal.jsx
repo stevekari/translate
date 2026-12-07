@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { getUserProfile, blockUser, unblockUser, checkIsBlocked } from '../api/userApi';
+import { getUserProfile, getMutualFriends, blockUser, unblockUser, checkIsBlocked } from '../api/userApi';
 import {
   startConversation,
   sendFriendRequest,
@@ -21,14 +21,18 @@ import { resolveAvatarUrl, handleAvatarError, getInitials } from '../utils/avata
 import { resolveBackendUrl } from '../utils/apiBaseUrl';
 import { getFriendFamilyProfile } from '../utils/familyProfiles';
 import { getLanguageInfo } from '../utils/languages';
+import { isBirthdayToday } from '../utils/birthday';
 import '../styles/profileModal.css';
 
 export default function UserProfileModal({ user, userId, onClose, onStartCall }) {
   useRelativeTimeTick(30000);
   const navigate = useNavigate();
   const currentUser = useSelector((state) => state.auth?.user);
-  const [profile, setProfile] = useState(user || null);
-  const [loading, setLoading] = useState(!user && Boolean(userId));
+  const [activeProfileOverride, setActiveProfileOverride] = useState(null);
+  const activeUserProp = activeProfileOverride || user;
+  const activeUserIdProp = activeProfileOverride?.id || activeProfileOverride?.userId || userId;
+  const [profile, setProfile] = useState(activeUserProp || null);
+  const [loading, setLoading] = useState(!activeUserProp && Boolean(activeUserIdProp));
   const [relationship, setRelationship] = useState({ exists: false, status: 'NONE', isInitiator: false, conversationId: null });
   const [relLoading, setRelLoading] = useState(false);
   const [actionSuccessMsg, setActionSuccessMsg] = useState('');
@@ -37,8 +41,12 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
   const [wallPosts, setWallPosts] = useState([]);
   const [wallLoading, setWallLoading] = useState(false);
   const [wallLocked, setWallLocked] = useState(false);
+  const [mutualFriends, setMutualFriends] = useState([]);
+  const [mutualLoading, setMutualLoading] = useState(false);
+  const [wallComposerText, setWallComposerText] = useState('');
+  const [postingWall, setPostingWall] = useState(false);
   const [showFriendsMenu, setShowFriendsMenu] = useState(false);
-  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'photos' | 'about'
+  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'photos' | 'mutual' | 'about'
   const [sharingPostId, setSharingPostId] = useState(null);
   const [sharedPostIds, setSharedPostIds] = useState({});
   const [shareFeedback, setShareFeedback] = useState('');
@@ -47,7 +55,7 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
   const [photoViewer, setPhotoViewer] = useState(null); // { src, caption, time, post, isAvatar }
   const [photoZoomed, setPhotoZoomed] = useState(false);
 
-  const targetId = String(user?.id || user?.userId || userId);
+  const targetId = String(activeUserProp?.id || activeUserProp?.userId || activeUserIdProp);
   const isOwnProfile = Boolean(currentUser && String(currentUser.userId || currentUser.id) === String(targetId));
   const presenceState = useSelector((state) => state.presence?.userStatuses?.[targetId]);
   const chatConversations = useSelector((state) => state.chat?.conversations || {});
@@ -67,14 +75,20 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
   const lastSeenVal = presenceState?.lastSeen || profile?.lastSeen;
 
   useEffect(() => {
-    if (userId && (!user || !user.bio)) {
-      setLoading(true);
-      getUserProfile(userId)
+    setActiveProfileOverride(null);
+  }, [user, userId]);
+
+  useEffect(() => {
+    setProfile(activeUserProp || null);
+    setActiveTab('posts');
+    if (activeUserIdProp && (!activeUserProp || !activeUserProp.bio || !activeUserProp.birthDate)) {
+      setLoading(!activeUserProp);
+      getUserProfile(activeUserIdProp)
         .then((data) => setProfile(data))
         .catch(() => {})
         .finally(() => setLoading(false));
     }
-  }, [userId, user]);
+  }, [activeUserIdProp, activeUserProp]);
 
   useEffect(() => {
     if (isOwnProfile) {
@@ -91,7 +105,7 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
       }));
     }
 
-    const friendId = profile?.id || userId;
+    const friendId = profile?.id || activeUserIdProp;
     if (friendId) {
       const syncRel = () => {
         getConversationWithUser(friendId)
@@ -125,10 +139,10 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
       window.addEventListener('giochat-conversations-updated', syncRel);
       return () => window.removeEventListener('giochat-conversations-updated', syncRel);
     }
-  }, [profile, userId, isOwnProfile, knownConv?.status, knownConv?.conversationId]);
+  }, [profile, activeUserIdProp, isOwnProfile, knownConv?.status, knownConv?.conversationId]);
 
   useEffect(() => {
-    const wallUserId = profile?.id || profile?.userId || userId;
+    const wallUserId = profile?.id || profile?.userId || activeUserIdProp;
     if (!wallUserId) return;
     setWallLoading(true);
     setWallLocked(false);
@@ -143,7 +157,13 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
         }
       })
       .finally(() => setWallLoading(false));
-  }, [profile, userId]);
+
+    setMutualLoading(true);
+    getMutualFriends(wallUserId)
+      .then((list) => setMutualFriends(Array.isArray(list) ? list : []))
+      .catch(() => setMutualFriends([]))
+      .finally(() => setMutualLoading(false));
+  }, [profile, activeUserIdProp]);
 
   if (!profile && !loading) return null;
 
@@ -156,6 +176,45 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
   const statusText = formatLastSeenText(isOnline, lastSeenVal, statusStr);
   const languageInfo = getLanguageInfo(profile?.preferredLanguage || 'en');
   const familyProfile = getFriendFamilyProfile(targetId);
+
+  const handleWriteOnWall = async (customText = null, postType = 'wall_post') => {
+    const wallUserId = profile?.id || profile?.userId || activeUserIdProp;
+    const text = (customText ?? wallComposerText).trim();
+    if (!wallUserId || !text || postingWall) return;
+    try {
+      setPostingWall(true);
+      const created = await createPost({
+        content: text,
+        targetUserId: wallUserId,
+        postType,
+        language: profile?.preferredLanguage || 'en',
+      });
+      setWallPosts((prev) => [created, ...prev]);
+      if (customText == null) setWallComposerText('');
+      setShareFeedback(
+        postType === 'birthday_wish'
+          ? `🎂 Happy Birthday wish posted on ${displayName}'s wall!`
+          : `Posted on ${displayName}'s wall!`
+      );
+      window.dispatchEvent(new CustomEvent('giochat-posts-updated', { detail: created }));
+    } catch (err) {
+      setShareFeedback(err?.response?.data?.error || 'Could not post to wall right now.');
+    } finally {
+      setPostingWall(false);
+    }
+  };
+
+  const formatBirthdayDisplay = (dateStr) => {
+    if (!dateStr || dateStr.length < 10) return null;
+    try {
+      const parsed = new Date(`${dateStr.slice(0, 10)}T00:00:00`);
+      return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    } catch {
+      return dateStr;
+    }
+  };
+  const birthdayDisplay = formatBirthdayDisplay(profile?.birthDate);
+  const birthdayIsToday = isBirthdayToday(profile);
 
   const isVideoPost = (post) =>
     post?.mediaType === 'video' || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(post?.mediaUrl || '');
@@ -686,6 +745,18 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
             </div>
           )}
 
+          {activeProfileOverride && (
+            <div style={{ padding: '6px 16px 0' }}>
+              <button
+                type="button"
+                className="profile-intro-more-link"
+                onClick={() => setActiveProfileOverride(null)}
+              >
+                ← Back to {user?.displayName || user?.username || 'previous profile'}
+              </button>
+            </div>
+          )}
+
           {/* Facebook Friends Profile Navigation Tabs */}
           <div className="profile-fb-tabs" role="tablist" aria-label="Friend profile sections">
             <button
@@ -709,6 +780,17 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
               <i className="fa-regular fa-images"></i>
               <span>Photos</span>
               <span className="profile-tab-count">{photoPosts.length + (resolvedAvatarSrc ? 1 : 0)}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'mutual'}
+              className={`profile-fb-tab ${activeTab === 'mutual' ? 'active' : ''}`}
+              onClick={() => setActiveTab('mutual')}
+            >
+              <i className="fa-solid fa-user-group"></i>
+              <span>Mutual</span>
+              <span className="profile-tab-count">{mutualFriends.length}</span>
             </button>
             <button
               type="button"
@@ -746,6 +828,11 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
                     <span className="profile-intro-chip">
                       <span>{languageInfo.flag}</span> Speaks {languageInfo.name}
                     </span>
+                    {birthdayDisplay && (
+                      <span className="profile-intro-chip">
+                        🎂 {birthdayIsToday ? 'Birthday Today!' : `Birthday: ${birthdayDisplay}`}
+                      </span>
+                    )}
                     {photoPosts.length > 0 && (
                       <button
                         type="button"
@@ -760,9 +847,69 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
 
                 {/* Friend's News & Wall Feed */}
                 <div className="profile-modal-wall">
-                  <span className="profile-modal-section-title">
-                    {displayName}&apos;s Wall &amp; News
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                    <span className="profile-modal-section-title" style={{ marginBottom: 0 }}>
+                      {displayName}&apos;s Wall &amp; Activity
+                    </span>
+                    {isAccepted && birthdayIsToday && (
+                      <button
+                        type="button"
+                        disabled={postingWall}
+                        onClick={() =>
+                          handleWriteOnWall(
+                            `Happy Birthday ${displayName}! 🎂🎉🥳 Wishing you happiness, health, and an amazing year ahead!`,
+                            'birthday_wish'
+                          )
+                        }
+                        style={{
+                          background: 'linear-gradient(135deg, #f59e0b, #ec4899)',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '9999px',
+                          padding: '6px 12px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        🎂 Wish Happy Birthday
+                      </button>
+                    )}
+                  </div>
+
+                  {(isAccepted || isOwnProfile) && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleWriteOnWall(null, isOwnProfile ? 'normal' : 'wall_post');
+                      }}
+                      style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}
+                    >
+                      <input
+                        type="text"
+                        className="fb-input"
+                        style={{ flex: 1, padding: '8px 12px', fontSize: '0.88rem' }}
+                        value={wallComposerText}
+                        onChange={(e) => setWallComposerText(e.target.value)}
+                        placeholder={isOwnProfile ? 'Share an update on your wall...' : `Write something on ${displayName}'s wall...`}
+                      />
+                      <button
+                        type="submit"
+                        disabled={postingWall || !wallComposerText.trim()}
+                        style={{
+                          padding: '8px 14px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          background: '#1877f2',
+                          color: '#fff',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {postingWall ? '...' : 'Post'}
+                      </button>
+                    </form>
+                  )}
                   {wallLoading ? (
                     <p className="profile-modal-wall-empty">
                       <i className="fa-solid fa-spinner fa-spin"></i> Loading wall news...
@@ -783,6 +930,10 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
                         const isShared = Boolean(sharedPostIds[String(post.id)]);
                         const isSharing = sharingPostId === String(post.id);
                         const cState = wallComments[post.id] || { open: false, loading: false, list: [] };
+                        const postAuthorName = post.displayName || post.username || displayName;
+                        const postAuthorAvatar = post.avatarUrl
+                          ? resolveAvatarUrl(post.avatarUrl, postAuthorName)
+                          : (resolvedAvatarSrc || resolveAvatarUrl(null, postAuthorName));
 
                         return (
                           <article className="profile-fb-post-card" key={post.id}>
@@ -792,8 +943,8 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
                                 className="profile-fb-post-author-btn"
                                 onClick={() =>
                                   openPhotoViewer({
-                                    src: resolvedAvatarSrc || resolveAvatarUrl(null, displayName || username),
-                                    caption: post.content || `${displayName}'s profile`,
+                                    src: postAuthorAvatar,
+                                    caption: post.content || `${postAuthorName}'s profile`,
                                     time: formatTimeAgo(post.createdAt),
                                     post,
                                     isAvatar: true,
@@ -802,14 +953,26 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
                                 title="Click picture to view friend details"
                               >
                                 <img
-                                  src={resolvedAvatarSrc || resolveAvatarUrl(null, displayName || username)}
-                                  alt={displayName}
+                                  src={postAuthorAvatar}
+                                  alt={postAuthorName}
                                   className="profile-fb-post-avatar"
-                                  onError={(e) => handleAvatarError(e, displayName || username)}
+                                  onError={(e) => handleAvatarError(e, postAuthorName)}
                                 />
                               </button>
                               <div className="profile-fb-post-meta">
-                                <div className="profile-fb-post-name">{displayName}</div>
+                                <div className="profile-fb-post-name">
+                                  {postAuthorName}
+                                  {post.targetUsername && String(post.targetUserId) !== String(post.userId) && (
+                                    <span style={{ fontWeight: 500, color: '#94a3b8', marginLeft: 6, fontSize: '0.84rem' }}>
+                                      ▸ @{post.targetUsername}
+                                    </span>
+                                  )}
+                                  {post.postType === 'birthday_wish' && (
+                                    <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 9999, background: 'rgba(236,72,153,0.18)', color: '#f472b6', fontSize: '0.72rem', fontWeight: 700 }}>
+                                      🎂 Birthday Wish
+                                    </span>
+                                  )}
+                                </div>
                                 <div className="profile-fb-post-sub">
                                   <span>{formatTimeAgo(post.createdAt)}</span>
                                   {post.language && (
@@ -1020,6 +1183,64 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
               </div>
             )}
 
+            {activeTab === 'mutual' && (
+              <div className="profile-modal-wall">
+                <span className="profile-modal-section-title">
+                  Mutual Friends with {displayName} ({mutualFriends.length})
+                </span>
+                {mutualLoading ? (
+                  <p className="profile-modal-wall-empty">
+                    <i className="fa-solid fa-spinner fa-spin"></i> Loading mutual friends...
+                  </p>
+                ) : mutualFriends.length === 0 ? (
+                  <p className="profile-modal-wall-empty">
+                    No mutual friends in common yet.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
+                    {mutualFriends.map((mf) => {
+                      const mfName = mf.displayName || mf.username;
+                      return (
+                        <button
+                          key={mf.id}
+                          type="button"
+                          onClick={() => setActiveProfileOverride(mf)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '12px',
+                            padding: '10px 12px',
+                            borderRadius: '12px',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                            background: 'rgba(255,255,255,0.04)',
+                            color: '#fff',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <img
+                            src={resolveAvatarUrl(mf.avatarUrl, mfName)}
+                            alt={mfName}
+                            style={{ width: 42, height: 42, borderRadius: '50%', objectFit: 'cover' }}
+                            onError={(e) => handleAvatarError(e, mfName)}
+                          />
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+                              {mfName} {isBirthdayToday(mf) ? '🎂' : ''}
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+                              @{mf.username} • Tap to view wall &amp; activities
+                            </div>
+                          </div>
+                          <i className="fa-solid fa-chevron-right" style={{ color: '#64748b' }} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {activeTab === 'about' && (
               <div className="profile-fb-about-section">
                 <span className="profile-modal-section-title">Details about {displayName}</span>
@@ -1052,6 +1273,15 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
                       <span>{statusText}</span>
                     </div>
                   </div>
+                  {birthdayDisplay && (
+                    <div className="profile-fb-about-row">
+                      <i className="fa-solid fa-cake-candles"></i>
+                      <div>
+                        <strong>Birthday</strong>
+                        <span>{birthdayDisplay}{birthdayIsToday ? ' • Celebrating Today 🎂' : ''}</span>
+                      </div>
+                    </div>
+                  )}
                   <div className="profile-fb-about-row">
                     <i className="fa-regular fa-calendar"></i>
                     <div>

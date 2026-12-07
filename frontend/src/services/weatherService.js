@@ -7,9 +7,9 @@ export const WEATHER_UI_TRANSLATIONS = {
   en: {
     weather: 'Weather',
     weatherAndForecast: 'Weather & Forecast',
-    weatherSubtitle: 'Live real-time weather & city forecasts',
-    searchCityPlaceholder: 'Search city (e.g. Accra, London, Tokyo, New York)...',
-    detectMyLocation: 'Detect My Location',
+    weatherSubtitle: 'Live real-time weather for your current location',
+    searchCityPlaceholder: 'Detecting your current location...',
+    detectMyLocation: 'Use Current Location',
     detecting: 'Detecting...',
     myLocation: 'My Location',
     inMyCities: 'In My Cities',
@@ -533,31 +533,42 @@ export function getUserCoordinates() {
       (error) => {
         reject(error);
       },
-      { timeout: 8000, enableHighAccuracy: true }
+      { timeout: 10000, enableHighAccuracy: true, maximumAge: 60000 }
     );
   });
 }
 
-// Automatically detect user's current city living via GPS or instant IP Geolocation
+// Automatically detect user's exact current location via Browser GPS, falling back to IP Geolocation only if GPS is unavailable
 export async function detectCurrentLivingCity() {
-  // Strategy 1: Browser GPS geolocation
+  // Strategy 1: Exact Browser GPS geolocation (always trust GPS coordinates even if reverse geocode gives generic label)
   try {
     const coords = await getUserCoordinates();
-    const geo = await reverseGeocode(coords.latitude, coords.longitude);
-    if (geo.city && geo.city !== 'My Location') {
-      return {
-        cityName: geo.city,
-        country: geo.country,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        isDetected: true,
-      };
+    let city = 'Current Location';
+    let country = '';
+    try {
+      const geo = await reverseGeocode(coords.latitude, coords.longitude);
+      if (geo?.city && geo.city !== 'My Location') {
+        city = geo.city;
+      }
+      if (geo?.country) {
+        country = geo.country;
+      }
+    } catch {
+      // Keep exact GPS coordinates even if reverse geocode lookup fails
     }
+    return {
+      cityName: city,
+      country,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      source: 'gps',
+      isDetected: true,
+    };
   } catch (gpsError) {
-    // GPS denied or timed out, seamlessly proceed to IP geolocation
+    // GPS denied or timed out, proceed to IP geolocation
   }
 
-  // Strategy 2: BigDataCloud client IP geolocation (free, instant, no prompt needed)
+  // Strategy 2: BigDataCloud client IP geolocation
   try {
     const res = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en');
     if (res.ok) {
@@ -569,6 +580,7 @@ export async function detectCurrentLivingCity() {
           country: data.countryName || '',
           latitude: data.latitude,
           longitude: data.longitude,
+          source: 'ip',
           isDetected: true,
         };
       }
@@ -588,6 +600,7 @@ export async function detectCurrentLivingCity() {
           country: data.countryName || '',
           latitude: data.latitude,
           longitude: data.longitude,
+          source: 'ip',
           isDetected: true,
         };
       }
@@ -607,6 +620,7 @@ export async function detectCurrentLivingCity() {
           country: data.country_name || '',
           latitude: data.latitude,
           longitude: data.longitude,
+          source: 'ip',
           isDetected: true,
         };
       }
@@ -615,14 +629,8 @@ export async function detectCurrentLivingCity() {
     console.warn('ipapi.co fallback failed:', e);
   }
 
-  // Fallback if offline
-  return {
-    cityName: 'Accra',
-    country: 'Ghana',
-    latitude: 5.6037,
-    longitude: -0.187,
-    isDetected: false,
-  };
+  // Never fall back to a hardcoded unrelated city
+  return null;
 }
 
 // Manage Saved Cities in LocalStorage

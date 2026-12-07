@@ -24,6 +24,7 @@ const Chat = lazy(() => import('./pages/Chat'));
 const Calls = lazy(() => import('./pages/Calls'));
 const Settings = lazy(() => import('./pages/Settings'));
 const CommunityHome = lazy(() => import('./pages/CommunityHome'));
+const LegalCenter = lazy(() => import('./pages/LegalCenter'));
 
 function RequireAuth({ isAuthenticated, children }) {
   if (!isAuthenticated) return <Navigate to="/login" replace />;
@@ -109,6 +110,12 @@ export default function App() {
             <Routes>
               <Route path="/login" element={isAuthenticated ? <Navigate to="/home" replace /> : <Login onLogin={loginUser} />} />
               <Route path="/register" element={isAuthenticated ? <Navigate to="/home" replace /> : <Register onLogin={loginUser} />} />
+              <Route path="/legal" element={<LegalCenter defaultTab="about" />} />
+              <Route path="/about" element={<LegalCenter defaultTab="about" />} />
+              <Route path="/privacy" element={<LegalCenter defaultTab="privacy" />} />
+              <Route path="/terms" element={<LegalCenter defaultTab="terms" />} />
+              <Route path="/cookies" element={<LegalCenter defaultTab="cookies" />} />
+              <Route path="/ad-choices" element={<LegalCenter defaultTab="ad-choices" />} />
               <Route path="/home" element={<RequireAuth isAuthenticated={isAuthenticated}><CommunityHome user={user} /></RequireAuth>} />
               <Route path="/feed" element={<RequireAuth isAuthenticated={isAuthenticated}><CommunityHome user={user} /></RequireAuth>} />
               <Route path="/friends" element={<RequireAuth isAuthenticated={isAuthenticated}><FriendsList /></RequireAuth>} />

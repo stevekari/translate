@@ -168,7 +168,7 @@ export default function MobileMenuModal({
               </div>
               <div className="menu-card-text">
                 <div className="menu-card-title">Live Scores</div>
-                <div className="menu-card-sub">Sofascore match center</div>
+                <div className="menu-card-sub">GIOSTEXSCORE match center</div>
               </div>
               <span className={`menu-card-badge ${liveMatchesCount > 0 ? 'badge-live' : 'badge-scores'}`}>
                 {liveMatchesCount > 0 ? (

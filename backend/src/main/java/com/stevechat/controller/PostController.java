@@ -114,6 +114,10 @@ public class PostController {
         }
         dto.setCommentsCount(post.getCommentsCount());
         dto.setCreatedAt(post.getCreatedAt());
+        dto.setTargetUserId(post.getTargetUserId());
+        dto.setTargetUsername(post.getTargetUsername());
+        dto.setTargetDisplayName(post.getTargetDisplayName());
+        dto.setPostType(post.getPostType());
         return dto;
     }
 
@@ -166,7 +170,10 @@ public class PostController {
         }
 
         List<Post> visiblePosts = postRepository.findAllByOrderByCreatedAtDesc().stream()
-                .filter(p -> p.getUser() != null && mutualFriendIds.contains(p.getUser().getId()))
+                .filter(p -> p.getUser() != null && (
+                        mutualFriendIds.contains(p.getUser().getId()) ||
+                        (p.getTargetUserId() != null && mutualFriendIds.contains(p.getTargetUserId()))
+                ))
                 .collect(Collectors.toList());
         Map<Long, User> likerMap = buildLikerMap(visiblePosts);
         List<PostDto> dtos = visiblePosts.stream()
@@ -184,14 +191,27 @@ public class PostController {
         }
 
         boolean isSelf = me.getId().equals(target.getId());
-        if (!isSelf && (
-                blockedUserRepository.existsByBlockerIdAndBlockedId(me.getId(), target.getId()) ||
-                blockedUserRepository.existsByBlockerIdAndBlockedId(target.getId(), me.getId()))) {
+        boolean isBlocked = blockedUserRepository.existsByBlockerIdAndBlockedId(me.getId(), target.getId()) ||
+                blockedUserRepository.existsByBlockerIdAndBlockedId(target.getId(), me.getId());
+        if (!isSelf && isBlocked) {
             return ResponseEntity.status(403).body(Map.of("error", "You cannot view this wall"));
         }
 
+        if (!isSelf) {
+            boolean areFriends = conversationRepository.findByUserAIdOrUserBId(me.getId(), me.getId()).stream()
+                    .anyMatch(c -> c != null && "ACCEPTED".equalsIgnoreCase(c.getStatus())
+                            && ((c.getUserAId().equals(me.getId()) && c.getUserBId().equals(target.getId()))
+                                || (c.getUserBId().equals(me.getId()) && c.getUserAId().equals(target.getId()))));
+            if (!areFriends) {
+                return ResponseEntity.status(403).body(Map.of("error", "Become friends to view this wall"));
+            }
+        }
+
         List<Post> targetPosts = postRepository.findAllByOrderByCreatedAtDesc().stream()
-                .filter(post -> post.getUser() != null && post.getUser().getId().equals(target.getId()))
+                .filter(post -> post.getUser() != null && (
+                        post.getUser().getId().equals(target.getId()) ||
+                        (post.getTargetUserId() != null && post.getTargetUserId().equals(target.getId()))
+                ))
                 .collect(Collectors.toList());
         Map<Long, User> likerMap = buildLikerMap(targetPosts);
         List<PostDto> dtos = targetPosts.stream()
@@ -201,18 +221,71 @@ public class PostController {
     }
 
     @PostMapping
-    public ResponseEntity<PostDto> createPost(@RequestBody Map<String, String> request, Authentication auth) {
+    public ResponseEntity<?> createPost(@RequestBody Map<String, Object> request, Authentication auth) {
         User me = currentUser(auth);
-        String content = request.get("content");
+        String content = request.get("content") != null ? String.valueOf(request.get("content")) : null;
         if (content == null || content.trim().isEmpty()) {
             return ResponseEntity.badRequest().build();
         }
-        String mediaUrl = request.get("mediaUrl");
-        String mediaType = request.get("mediaType");
-        String language = request.get("language");
+        String mediaUrl = request.get("mediaUrl") != null ? String.valueOf(request.get("mediaUrl")) : null;
+        String mediaType = request.get("mediaType") != null ? String.valueOf(request.get("mediaType")) : null;
+        String language = request.get("language") != null ? String.valueOf(request.get("language")) : null;
+        String postType = request.get("postType") != null ? String.valueOf(request.get("postType")).trim() : "normal";
+
+        Long targetUserId = null;
+        if (request.get("targetUserId") != null && !String.valueOf(request.get("targetUserId")).isBlank()) {
+            try {
+                targetUserId = Long.valueOf(String.valueOf(request.get("targetUserId")));
+            } catch (NumberFormatException ignored) {}
+        }
 
         Post post = new Post(me, content.trim(), mediaUrl, mediaType, language);
+        post.setPostType(postType);
+
+        if (targetUserId != null && !targetUserId.equals(me.getId())) {
+            final Long resolvedTargetId = targetUserId;
+            User targetUser = userRepository.findById(resolvedTargetId).orElse(null);
+            if (targetUser == null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Target friend not found"));
+            }
+            boolean isBlocked = blockedUserRepository.existsByBlockerIdAndBlockedId(me.getId(), resolvedTargetId) ||
+                    blockedUserRepository.existsByBlockerIdAndBlockedId(resolvedTargetId, me.getId());
+            boolean areFriends = conversationRepository.findByUserAIdOrUserBId(me.getId(), me.getId()).stream()
+                    .anyMatch(c -> c != null && "ACCEPTED".equalsIgnoreCase(c.getStatus())
+                            && ((c.getUserAId().equals(me.getId()) && c.getUserBId().equals(resolvedTargetId))
+                                || (c.getUserBId().equals(me.getId()) && c.getUserAId().equals(resolvedTargetId))));
+            if (isBlocked || !areFriends) {
+                return ResponseEntity.status(403).body(Map.of("error", "You can only post on accepted friends' walls"));
+            }
+            if ("birthday_wish".equalsIgnoreCase(postType) && !isBirthdayWithinOneDay(targetUser.getBirthDate())) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Happy Birthday wishes can only be posted on your friend's birthday"));
+            }
+            post.setTargetUserId(targetUser.getId());
+            post.setTargetUsername(targetUser.getUsername());
+            post.setTargetDisplayName(targetUser.getDisplayName() != null ? targetUser.getDisplayName() : targetUser.getUsername());
+            if ("normal".equalsIgnoreCase(postType)) {
+                post.setPostType("wall_post");
+            }
+        }
+
         Post saved = postRepository.save(post);
+
+        if (saved.getTargetUserId() != null && !saved.getTargetUserId().equals(me.getId())) {
+            boolean isBday = "birthday_wish".equalsIgnoreCase(saved.getPostType());
+            Map<String, Object> notif = new HashMap<>();
+            notif.put("type", isBday ? "BIRTHDAY_WISH" : "WALL_POST");
+            notif.put("postId", saved.getId());
+            notif.put("senderId", me.getId());
+            notif.put("senderName", me.getDisplayName() != null ? me.getDisplayName() : me.getUsername());
+            notif.put("senderUsername", me.getUsername());
+            notif.put("senderAvatarUrl", me.getAvatarUrl());
+            notif.put("snippet", saved.getContent().length() > 60 ? saved.getContent().substring(0, 60) + "..." : saved.getContent());
+            notif.put("message", (me.getDisplayName() != null ? me.getDisplayName() : me.getUsername())
+                    + (isBday ? " wished you Happy Birthday on your wall! 🎂🎉" : " posted on your wall 💬"));
+            notif.put("timestamp", LocalDateTime.now().toString());
+            sendNotification(saved.getTargetUserId(), notif);
+        }
+
         return ResponseEntity.ok(toPostDto(saved, me.getId()));
     }
 
@@ -384,5 +457,23 @@ public class PostController {
         postCommentRepository.deleteByPost(post);
         postRepository.delete(post);
         return ResponseEntity.ok(Map.of("message", "Post deleted successfully"));
+    }
+
+    private boolean isBirthdayWithinOneDay(String birthDate) {
+        if (birthDate == null || birthDate.length() < 10) return false;
+        try {
+            java.time.LocalDate dob = java.time.LocalDate.parse(birthDate.substring(0, 10));
+            java.time.LocalDate today = java.time.LocalDate.now();
+            for (int offset = -1; offset <= 1; offset++) {
+                java.time.LocalDate candidate = today.plusDays(offset);
+                if (dob.getMonthValue() == candidate.getMonthValue()
+                        && dob.getDayOfMonth() == candidate.getDayOfMonth()) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 }

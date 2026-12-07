@@ -17,8 +17,13 @@ export function getApiBaseUrl() {
     return 'http://localhost:10000';
   }
 
-  // 3. Mobile hybrid app (Capacitor / Cordova)
-  if (origin.startsWith('capacitor://') || origin.startsWith('ionic://')) {
+  // 3. Mobile hybrid app (Capacitor / Cordova) or static Firebase Hosting frontend
+  if (
+    origin.startsWith('capacitor://') ||
+    origin.startsWith('ionic://') ||
+    hostname.endsWith('.web.app') ||
+    hostname.endsWith('.firebaseapp.com')
+  ) {
     return 'https://giochat-nd1e.onrender.com';
   }
 

@@ -1,5 +1,7 @@
 package com.stevechat.controller;
 
+import com.stevechat.service.SupabaseService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpHeaders;
@@ -14,7 +16,6 @@ import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Locale;
@@ -27,8 +28,11 @@ import java.util.UUID;
 public class MediaController {
 
     private final Path uploadDir = Paths.get("uploads").toAbsolutePath().normalize();
+    private final SupabaseService supabaseService;
 
-    public MediaController() throws IOException {
+    @Autowired
+    public MediaController(SupabaseService supabaseService) throws IOException {
+        this.supabaseService = supabaseService;
         Files.createDirectories(uploadDir);
     }
 
@@ -102,17 +106,33 @@ public class MediaController {
         }
 
         try {
-            Files.createDirectories(uploadDir);
-
             String extension = getExtension(contentType, file.getOriginalFilename());
             String fileName = Instant.now().toEpochMilli() + "-" + UUID.randomUUID() + extension;
-            Path target = uploadDir.resolve(fileName).normalize();
+            byte[] fileBytes = file.getBytes();
 
-            Files.copy(file.getInputStream(), target, StandardCopyOption.REPLACE_EXISTING);
+            String supabaseUrl = null;
+            if (supabaseService != null && supabaseService.isStorageEnabled()) {
+                String objectPath = normalizedKind + "/" + fileName;
+                supabaseUrl = supabaseService.uploadMedia(fileBytes, objectPath, contentType);
+            }
+
+            String finalUrl;
+            String storageProvider;
+            if (supabaseUrl != null && !supabaseUrl.isBlank()) {
+                finalUrl = supabaseUrl;
+                storageProvider = "supabase";
+            } else {
+                Files.createDirectories(uploadDir);
+                Path target = uploadDir.resolve(fileName).normalize();
+                Files.write(target, fileBytes);
+                finalUrl = "/media/files/" + fileName;
+                storageProvider = "local";
+            }
 
             long bytes = file.getSize();
             Map<String, Object> result = new HashMap<>();
-            result.put("url", "/media/files/" + fileName);
+            result.put("url", finalUrl);
+            result.put("storage", storageProvider);
             result.put("contentType", contentType);
             result.put("fileName", file.getOriginalFilename() == null ? fileName : file.getOriginalFilename());
             result.put("sizeBytes", bytes);

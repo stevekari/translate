@@ -16,6 +16,14 @@ export function getUserProfile(userId) {
   return api.get(`/users/${userId}/profile`).then((res) => res.data);
 }
 
+export function getMutualFriends(userId) {
+  return api.get(`/users/${userId}/mutual-friends`).then((res) => res.data);
+}
+
+export function getFriendBirthdays() {
+  return api.get('/users/birthdays').then((res) => res.data);
+}
+
 export function getPresenceMap() {
   return api.get('/users/presence').then((res) => res.data);
 }

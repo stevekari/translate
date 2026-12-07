@@ -233,7 +233,7 @@ export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live
             </div>
             <div className="sofascore-brand-text">
               <span className="sofascore-title">
-                SOFASCORE <span className="sofascore-live-tag">{totalLiveMatches > 0 ? `${totalLiveMatches} LIVE` : 'LIVE'}</span>
+                GIOSTEXSCORE <span className="sofascore-live-tag">{totalLiveMatches > 0 ? `${totalLiveMatches} LIVE` : 'LIVE'}</span>
               </span>
               <span className="sofascore-subtitle">Live Scores &amp; Real-Time Statistics</span>
             </div>
@@ -498,7 +498,7 @@ export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live
                               setSelectedMatch(m);
                               setActiveDetailTab('overview');
                             }}
-                            title="Click for Sofascore match center & ratings"
+                            title="Click for GIOSTEXSCORE match center & ratings"
                           >
                             {/* Left Column: Match Status & Minute */}
                             <div className="sofascore-status-col">
@@ -601,7 +601,7 @@ export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live
             </span>
           </div>
           <span className="sofascore-footer-brand">
-            Powered by Sofascore-style Live Engine • Real-time Ticker
+            Powered by GIOSTEXSCORE Live Engine • Real-time Ticker
           </span>
         </footer>
       </div>

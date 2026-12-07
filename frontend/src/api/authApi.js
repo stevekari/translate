@@ -16,13 +16,16 @@ export function isServerStartupNetworkError(err) {
 }
 
 export function extractAuthErrorMessage(err, fallbackMsg) {
+  const data = err?.response?.data;
+  if (typeof data === 'string' && data.trim() && !data.trim().startsWith('<!')) {
+    return data.trim();
+  }
+  if (data && typeof data === 'object') {
+    const serverMsg = data.message || data.error;
+    if (serverMsg && String(serverMsg).trim()) return String(serverMsg).trim();
+  }
   if (isServerStartupNetworkError(err)) {
     return 'Connection to server failed. Please make sure the backend server is running and try again.';
-  }
-  const data = err?.response?.data;
-  if (typeof data === 'string' && data.trim()) return data;
-  if (data && typeof data === 'object') {
-    return data.message || data.error || fallbackMsg;
   }
   return err?.message || fallbackMsg;
 }
@@ -46,8 +49,8 @@ async function postWithWakeupRetry(url, payload, maxAttempts = 3) {
   throw lastError;
 }
 
-export function register(username, email, password, displayName, avatarUrl) {
-  return postWithWakeupRetry('/auth/register', { username, email, password, displayName, avatarUrl });
+export function register(username, email, password, displayName, avatarUrl, phoneNumber) {
+  return postWithWakeupRetry('/auth/register', { username, email, password, displayName, avatarUrl, phoneNumber });
 }
 
 export function login(username, password) {
@@ -64,6 +67,14 @@ export function confirmPasswordReset(email, code, newPassword) {
 
 export function loginWithGoogleApi(googleUserData) {
   return postWithWakeupRetry('/auth/google', googleUserData);
+}
+
+export function loginWithFirebaseApi(payload) {
+  return postWithWakeupRetry('/auth/firebase-login', payload);
+}
+
+export function recoverWithFirebaseApi(payload) {
+  return postWithWakeupRetry('/auth/firebase-recover', payload);
 }
 
 export function checkDeletedAccount(email, username) {

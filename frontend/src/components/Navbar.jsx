@@ -87,7 +87,6 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
 
   const isHome = location.pathname === '/home' || location.pathname === '/feed';
   const isFriends = location.pathname === '/friends';
-  const isCalls = location.pathname === '/calls';
   const isSettings = location.pathname === '/settings';
 
   const avatarSrc = resolveAvatarUrl(user?.avatarUrl, user?.displayName || user?.username);
@@ -179,17 +178,6 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
             </div>
           </Link>
 
-          <Link
-            to="/calls"
-            className={`fb-tab ${isCalls ? 'active' : ''}`}
-            title={t('calls') || 'Calls & Video'}
-            aria-label={t('calls')}
-          >
-            <div className="fb-tab-icon-wrap">
-              <i className="fa-solid fa-video" />
-            </div>
-          </Link>
-
           {/* Facebook Center Tab: Community & Friends */}
           <button
             type="button"
@@ -203,7 +191,7 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
             </div>
           </button>
 
-          {/* Weather Tab - positioned at the top right after video call */}
+          {/* Weather Tab */}
           <button
             type="button"
             className={`fb-tab weather-nav-tab ${showWeatherModal ? 'active' : ''}`}

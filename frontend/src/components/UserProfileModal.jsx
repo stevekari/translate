@@ -651,10 +651,9 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
   );
   };
 
-  return (
-    <>
-      <div className="profile-modal-backdrop" onClick={onClose}>
-        <div className="profile-modal-card fb-friend-profile-card" onClick={(e) => e.stopPropagation()}>
+  const modalMarkup = (
+    <div className="profile-modal-backdrop" onClick={onClose}>
+      <div className="profile-modal-card fb-friend-profile-card" onClick={(e) => e.stopPropagation()}>
           <button type="button" className="profile-modal-close-btn" onClick={onClose} aria-label="Close">
             <i className="fa-solid fa-xmark"></i>
           </button>
@@ -1328,6 +1327,11 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
           </div>
         </div>
       </div>
+  );
+
+  return (
+    <>
+      {typeof document !== 'undefined' ? createPortal(modalMarkup, document.body) : modalMarkup}
 
       {/* Facebook-style Interactive Photo + Friend Details Lightbox */}
       {photoViewer &&

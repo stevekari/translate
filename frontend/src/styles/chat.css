@@ -12,16 +12,22 @@
 }
 
 .chat-layout-page {
-    width: min(1100px, 100%);
+    width: min(1240px, 100%);
     padding: 16px 18px;
     display: grid;
-    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
     gap: 16px;
     margin: 0 auto;
     height: 100%;
     max-height: 100%;
     min-height: 0;
     box-sizing: border-box;
+}
+
+@media (max-width: 1080px) {
+    .chat-layout-page {
+        grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+    }
 }
 
 .chat-sidebar {
@@ -37,8 +43,8 @@
     max-height: 100%;
     min-height: 0;
     padding: 12px;
-    overflow-x: hidden;
-    overflow-y: hidden;
+    overflow-x: auto;
+    overflow-y: auto;
     box-sizing: border-box;
 }
 
@@ -86,22 +92,24 @@
 
 .chat-sidebar .friends-list {
     overflow-y: auto;
-    overflow-x: hidden;
+    overflow-x: auto;
     scroll-behavior: smooth;
     -webkit-overflow-scrolling: touch;
     flex: 1 1 0;
+    gap: 4px;
     min-height: 0;
     min-width: 0;
     width: 100%;
     max-width: 100%;
     scrollbar-width: thin;
     scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
-    padding-right: 0;
+    padding-right: 2px;
     box-sizing: border-box;
 }
 
 .chat-sidebar .friends-list::-webkit-scrollbar {
     width: 5px;
+    height: 5px;
 }
 
 .chat-sidebar .friends-list::-webkit-scrollbar-track {
@@ -5907,6 +5915,18 @@
     border-color: #0084ff;
 }
 
+:root[data-theme='light'] .chat-en-es-quick-pill {
+    background: rgba(2, 132, 199, 0.1);
+    border-color: rgba(2, 132, 199, 0.32);
+    color: #0284c7;
+}
+
+:root[data-theme='light'] .chat-en-es-quick-pill:hover {
+    background: #0284c7;
+    border-color: #0284c7;
+    color: #ffffff;
+}
+
 .fb-pill-translate-btn {
     color: #38bdf8 !important;
     font-size: 1rem !important;
@@ -6498,8 +6518,92 @@
     max-width: 100%;
     min-width: 0;
     padding: 12px;
-    overflow-x: hidden;
+    overflow-x: auto;
+    overflow-y: auto;
     box-sizing: border-box;
+}
+
+.chat-sidebar .friend-card,
+.chat-sidebar.friends-sidebar.messenger-shell .friend-card {
+    padding: 6px 9px;
+    gap: 8px;
+    border-radius: 11px;
+    margin-bottom: 1px;
+}
+
+.chat-sidebar .friend-avatar-wrap,
+.chat-sidebar .friend-avatar,
+.chat-sidebar.friends-sidebar.messenger-shell .friend-avatar-wrap,
+.chat-sidebar.friends-sidebar.messenger-shell .friend-avatar {
+    width: 34px;
+    height: 34px;
+}
+
+.chat-sidebar .online-dot,
+.chat-sidebar.friends-sidebar.messenger-shell .online-dot {
+    width: 10px;
+    height: 10px;
+}
+
+.chat-sidebar .friend-info {
+    gap: 1px;
+}
+
+.chat-sidebar .friend-name-wrap {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.chat-sidebar .friend-name-wrap::-webkit-scrollbar,
+.chat-sidebar .friend-preview::-webkit-scrollbar {
+    display: none;
+}
+
+.chat-sidebar .friend-name {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow: visible;
+    text-overflow: clip;
+    flex-shrink: 0;
+}
+
+.chat-sidebar .friend-username-sub {
+    font-size: 0.84rem;
+    line-height: 1.2;
+    overflow: visible;
+    text-overflow: clip;
+    flex-shrink: 0;
+}
+
+.chat-sidebar .friend-time {
+    font-size: 0.78rem;
+}
+
+.chat-sidebar .friend-preview {
+    font-size: 0.88rem;
+    line-height: 1.25;
+    overflow-x: auto;
+    overflow-y: hidden;
+    text-overflow: clip;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.chat-sidebar .friend-card-quick-actions {
+    gap: 4px;
+    margin-left: 4px;
+}
+
+.chat-sidebar .friend-card-msg-btn,
+.chat-sidebar .friend-card-profile-btn,
+.chat-sidebar .friend-card-trash-btn,
+.chat-sidebar.friends-sidebar.messenger-shell .friend-card-msg-btn {
+    width: 24px;
+    height: 24px;
+    font-size: 0.74rem;
 }
 
 .chat-sidebar-header {
@@ -6513,8 +6617,9 @@
     box-sizing: border-box;
 }
 
-.chat-sidebar-header h2 {
-    font-size: 1.2rem !important;
+.chat-sidebar-header h2,
+.chat-sidebar .messenger-sidebar-header h2 {
+    font-size: 1.32rem !important;
     font-weight: 800 !important;
     color: var(--text, #ffffff) !important;
     letter-spacing: -0.02em !important;
@@ -6588,7 +6693,7 @@
     padding: 9px 0 !important;
     margin: 0 !important;
     color: var(--text, #f8fafc) !important;
-    font-size: 0.84rem !important;
+    font-size: 0.94rem !important;
     width: 100% !important;
     min-width: 0 !important;
     box-sizing: border-box !important;
@@ -6805,6 +6910,77 @@
     background: #3454f5 !important;
     transform: scale(1.06);
     box-shadow: 0 6px 18px rgba(65, 98, 255, 0.45) !important;
+}
+
+/* Light Mode Overrides for Chat Room & Messages */
+:root[data-theme='light'] .chat-layout-page .chat-page,
+:root[data-theme='light'] .chat-page {
+    background: var(--surface, #ffffff) !important;
+    border: 1px solid var(--border, #e2e8f0) !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08) !important;
+}
+
+:root[data-theme='light'] .chat-header {
+    background: var(--surface, #ffffff) !important;
+    border-bottom: 1px solid var(--border, #e2e8f0) !important;
+}
+
+:root[data-theme='light'] .chat-back-btn,
+:root[data-theme='light'] .fb-chat-back-btn,
+:root[data-theme='light'] .chat-call-btn {
+    background: var(--surface-hi, #edf2f7) !important;
+    border: 1px solid var(--border, #e2e8f0) !important;
+    color: #334155 !important;
+}
+
+:root[data-theme='light'] .chat-header-name-row h2 {
+    color: var(--text, #0f172a) !important;
+}
+
+:root[data-theme='light'] .chat-header-status {
+    color: var(--text-muted, #64748b) !important;
+}
+
+:root[data-theme='light'] .chat-messages {
+    background: var(--bg, #f4f6f9) !important;
+    color: var(--text, #0f172a);
+}
+
+:root[data-theme='light'] .message-bubble.theirs {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06) !important;
+}
+
+:root[data-theme='light'] .message-bubble.theirs .message-time {
+    color: #64748b !important;
+}
+
+:root[data-theme='light'] .chat-input-container {
+    background: var(--surface, #ffffff) !important;
+    border-top: 1px solid var(--border, #e2e8f0) !important;
+}
+
+:root[data-theme='light'] .unique-attach-btn,
+:root[data-theme='light'] .fb-attach-btn {
+    background: var(--surface-hi, #edf2f7) !important;
+    border: 1px solid var(--border, #e2e8f0) !important;
+    color: #475569 !important;
+}
+
+:root[data-theme='light'] .fb-messenger-pill.unique-input-pill,
+:root[data-theme='light'] .fb-messenger-pill {
+    background: var(--surface-hi, #edf2f7) !important;
+    border: 1px solid #cbd5e1 !important;
+}
+
+:root[data-theme='light'] .fb-messenger-field {
+    color: var(--text, #0f172a) !important;
+}
+
+:root[data-theme='light'] .fb-messenger-field::placeholder {
+    color: var(--text-muted, #64748b) !important;
 }
 
 /* Mobile Fullscreen Clean Lockdown */

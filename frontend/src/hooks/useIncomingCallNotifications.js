@@ -69,10 +69,10 @@ export function useIncomingCallNotifications(userId, onMessage) {
   }, [userId]);
 
   const syncSubscriptions = useCallback(
-    (client) => {
+    (client, convList = conversationsRef.current) => {
       if (!client?.connected || !userId) return;
 
-      conversations.forEach((conversation) => {
+      (Array.isArray(convList) ? convList : []).forEach((conversation) => {
         const convId = String(conversation.conversationId);
         if (subscriptionsRef.current.has(convId)) return;
 
@@ -183,7 +183,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
         });
       });
     },
-    [conversations, userId, dispatch]
+    [userId, dispatch]
   );
 
   // Stable single-connection lifecycle
@@ -423,7 +423,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
   // Keep conversation topics in sync as new conversations are loaded
   useEffect(() => {
     if (clientRef.current?.connected) {
-      syncSubscriptions(clientRef.current);
+      syncSubscriptions(clientRef.current, conversations);
     }
   }, [conversations, syncSubscriptions]);
 

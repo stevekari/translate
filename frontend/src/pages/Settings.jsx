@@ -873,10 +873,10 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
             </div>
 
             {isGoogleUser && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px', background: 'rgba(66, 133, 244, 0.08)', border: '1px solid rgba(66, 133, 244, 0.22)', borderRadius: '12px', marginBottom: '18px', fontSize: '0.86rem', color: '#93c5fd' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px', background: 'var(--surface-hi)', border: '1px solid var(--border)', borderRadius: '12px', marginBottom: '18px', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
                 <i className="fa-brands fa-google" style={{ color: '#4285F4', fontSize: '1.25rem' }}></i>
                 <div>
-                  <strong style={{ color: '#fff', display: 'block', marginBottom: '2px' }}>Signed in with Google ({userEmail})</strong>
+                  <strong style={{ color: 'var(--text)', display: 'block', marginBottom: '2px' }}>Signed in with Google ({userEmail})</strong>
                   <span>You can freely customize your profile photo, display name, handle, and bio below.</span>
                 </div>
               </div>
@@ -1427,7 +1427,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                 </div>
               ) : (
                 <div className="fb-form-group" style={{ marginBottom: '14px' }}>
-                  <div style={{ padding: '10px 14px', borderRadius: '10px', background: 'rgba(66, 133, 244, 0.08)', border: '1px solid rgba(66, 133, 244, 0.22)', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem', color: '#93c5fd' }}>
+                  <div style={{ padding: '10px 14px', borderRadius: '10px', background: 'var(--surface-hi)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem', color: 'var(--text)' }}>
                     <i className="fa-brands fa-google" style={{ color: '#4285F4', fontSize: '1.25rem' }}></i>
                     <span>Signed in with Google. You can set an account password below if you wish to also log in with username & password.</span>
                   </div>

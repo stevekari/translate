@@ -225,22 +225,60 @@
 
 .creator-textarea {
   width: 100%;
-  background: var(--bg-input, rgba(15, 23, 42, 0.6));
-  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+  background: var(--surface-hi, #f8fafc);
+  border: 1px solid var(--border, #cbd5e1);
   border-radius: 12px;
   padding: 0.75rem 0.9rem;
-  color: var(--text-primary, #ffffff);
+  color: var(--text, #0f172a);
   font-size: 0.95rem;
   font-family: inherit;
   resize: none;
   outline: none;
   box-sizing: border-box;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.creator-textarea::placeholder {
+  color: var(--text-muted, #64748b);
+  opacity: 1;
 }
 
 .creator-textarea:focus {
-  border-color: #eab308;
-  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.2);
+  background: var(--surface, #ffffff);
+  border-color: var(--accent, #1d9bf0);
+  box-shadow: 0 0 0 3px rgba(29, 155, 240, 0.16);
+}
+
+:root[data-theme='light'] .creator-textarea {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+:root[data-theme='light'] .creator-textarea::placeholder {
+  color: #64748b;
+}
+
+:root[data-theme='light'] .creator-textarea:focus {
+  background: #ffffff;
+  border-color: #1d9bf0;
+  box-shadow: 0 0 0 3px rgba(29, 155, 240, 0.16);
+}
+
+[data-theme='dark'] .creator-textarea {
+  background: #182235;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #f8fafc;
+}
+
+[data-theme='dark'] .creator-textarea::placeholder {
+  color: #94a3b8;
+}
+
+[data-theme='dark'] .creator-textarea:focus {
+  background: #1e293b;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
 }
 
 /* Attached Media Preview in Composer */

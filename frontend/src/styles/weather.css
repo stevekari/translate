@@ -87,13 +87,19 @@
 .weather-mini-temp {
     font-size: 0.85rem;
     font-weight: 800;
-    color: var(--text-primary, #f1f5f9);
+    color: var(--text, #f1f5f9);
     background: rgba(16, 185, 129, 0.18);
     border: 1px solid rgba(16, 185, 129, 0.35);
     padding: 2px 7px;
     border-radius: 12px;
     letter-spacing: -0.2px;
     line-height: 1;
+}
+
+:root[data-theme='light'] .weather-mini-temp {
+    color: #065f46;
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.4);
 }
 
 /* Chat Header Weather Button (Positioned after video-call-btn in chat header) */
@@ -1372,4 +1378,231 @@
     background: rgba(16, 185, 129, 0.12);
     color: #10b981;
     border-color: rgba(16, 185, 129, 0.3);
+}
+
+.weather-current-location-bar {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #e2e8f0;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.weather-current-location-bar i {
+    color: #38bdf8;
+}
+
+/* ==========================================================================
+   LIGHT MODE HIGH-CONTRAST OVERRIDES FOR ALL WEATHER UI
+   ========================================================================== */
+:root[data-theme='light'] .weather-nav-tab {
+    color: #334155;
+}
+
+:root[data-theme='light'] .weather-nav-tab:hover,
+:root[data-theme='light'] .weather-nav-tab.active {
+    color: #047857;
+}
+
+:root[data-theme='light'] .weather-btn-temp {
+    color: #b45309;
+}
+
+:root[data-theme='light'] .weather-modal-card {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    color: #0f172a;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.05);
+    scrollbar-color: rgba(15, 23, 42, 0.2) transparent;
+}
+
+:root[data-theme='light'] .weather-modal-header {
+    border-bottom-color: #e2e8f0;
+}
+
+:root[data-theme='light'] .weather-modal-title h3,
+:root[data-theme='light'] .weather-city-heading h2,
+:root[data-theme='light'] .weather-big-temp,
+:root[data-theme='light'] .weather-saved-header h4,
+:root[data-theme='light'] .weather-forecast-header h4,
+:root[data-theme='light'] .forecast-temp-max {
+    color: #0f172a;
+}
+
+:root[data-theme='light'] .weather-header-subtitle,
+:root[data-theme='light'] .weather-country-name,
+:root[data-theme='light'] .weather-feels-like,
+:root[data-theme='light'] .metric-label,
+:root[data-theme='light'] .weather-saved-tip,
+:root[data-theme='light'] .forecast-day-label,
+:root[data-theme='light'] .forecast-temp-min {
+    color: #475569;
+}
+
+:root[data-theme='light'] .weather-condition-text,
+:root[data-theme='light'] .metric-value,
+:root[data-theme='light'] .forecast-day-name {
+    color: #1e293b;
+}
+
+:root[data-theme='light'] .weather-unit-toggle {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+}
+
+:root[data-theme='light'] .unit-pill {
+    color: #475569;
+}
+
+:root[data-theme='light'] .unit-pill.active {
+    color: #ffffff;
+}
+
+:root[data-theme='light'] .weather-close-btn {
+    background: #f1f5f9;
+    color: #334155;
+}
+
+:root[data-theme='light'] .weather-close-btn:hover {
+    background: rgba(239, 68, 68, 0.14);
+    color: #dc2626;
+}
+
+:root[data-theme='light'] .weather-current-location-bar,
+:root[data-theme='light'] .weather-search-input {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+
+:root[data-theme='light'] .weather-current-location-bar i {
+    color: #0284c7;
+}
+
+:root[data-theme='light'] .weather-detect-btn {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(6, 182, 212, 0.14));
+    border-color: rgba(5, 150, 105, 0.45);
+    color: #065f46;
+}
+
+:root[data-theme='light'] .weather-detect-btn:hover:not(:disabled) {
+    background: linear-gradient(135deg, #059669, #0891b2);
+    color: #ffffff;
+}
+
+:root[data-theme='light'] .weather-alert-banner {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: rgba(220, 38, 38, 0.35);
+    color: #b91c1c;
+}
+
+:root[data-theme='light'] .weather-loading-card {
+    color: #475569;
+}
+
+:root[data-theme='light'] .weather-hero-card {
+    background: linear-gradient(135deg, #f0fdf4, #f8fafc);
+    border-color: #cbd5e1;
+}
+
+:root[data-theme='light'] .weather-badge-gps {
+    background: rgba(16, 185, 129, 0.15);
+    border-color: rgba(5, 150, 105, 0.4);
+    color: #065f46;
+}
+
+:root[data-theme='light'] .weather-metrics-grid {
+    border-top-color: #e2e8f0;
+}
+
+:root[data-theme='light'] .weather-metric-item,
+:root[data-theme='light'] .weather-forecast-day-card {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+}
+
+:root[data-theme='light'] .weather-forecast-day-card:hover {
+    background: #eef2f7;
+    border-color: #cbd5e1;
+}
+
+:root[data-theme='light'] .weather-forecast-day-card.is-today {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(5, 150, 105, 0.4);
+}
+
+:root[data-theme='light'] .forecast-rain-prob {
+    color: #0284c7;
+}
+
+:root[data-theme='light'] .weather-hero-icon {
+    filter: none;
+}
+
+/* Light Mode Sidebar & Mobile Weather Cards */
+:root[data-theme='light'] .shortcuts-weather-label,
+:root[data-theme='light'] .sc-day-label,
+:root[data-theme='light'] .sc-temp-min,
+:root[data-theme='light'] .mobile-weather-type,
+:root[data-theme='light'] .mobile-day-type {
+    color: #475569;
+}
+
+:root[data-theme='light'] .shortcuts-weather-city,
+:root[data-theme='light'] .sc-day-name,
+:root[data-theme='light'] .sc-temp-max,
+:root[data-theme='light'] .mobile-weather-city,
+:root[data-theme='light'] .mobile-day-name,
+:root[data-theme='light'] .mobile-day-temps {
+    color: #0f172a;
+}
+
+:root[data-theme='light'] .shortcuts-weather-temp-badge,
+:root[data-theme='light'] .mobile-weather-right {
+    color: #065f46;
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(5, 150, 105, 0.35);
+}
+
+:root[data-theme='light'] .shortcuts-rain-alert.has-rain {
+    color: #0369a1;
+    background: rgba(14, 165, 233, 0.12);
+    border-color: rgba(2, 132, 199, 0.32);
+}
+
+:root[data-theme='light'] .shortcuts-rain-alert.no-rain {
+    color: #92400e;
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(217, 119, 6, 0.35);
+}
+
+:root[data-theme='light'] .sc-rain-pill.will-rain,
+:root[data-theme='light'] .mobile-rain-badge.will-rain {
+    color: #0369a1;
+    background: rgba(14, 165, 233, 0.14);
+    border-color: rgba(2, 132, 199, 0.35);
+}
+
+:root[data-theme='light'] .sc-rain-pill.no-rain,
+:root[data-theme='light'] .mobile-rain-badge.no-rain {
+    background: #e2e8f0;
+    color: #334155;
+}
+
+:root[data-theme='light'] .shortcuts-weather-see-all-btn {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #334155;
+}
+
+:root[data-theme='light'] .shortcuts-weather-see-all-btn:hover {
+    background: rgba(16, 185, 129, 0.14);
+    color: #065f46;
+    border-color: rgba(5, 150, 105, 0.4);
 }

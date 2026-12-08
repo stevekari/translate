@@ -128,6 +128,14 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const callerIdRef = useRef(null);
   const isCallerRef = useRef(false);
   const autoAcceptExecutedRef = useRef(false);
+  const acceptingCallIdRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const unmountEndTimerRef = useRef(null);
+  const currentUserIdRef = useRef(currentUserId);
+
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+  }, [currentUserId]);
 
   const [callState, setCallState] = useState('idle'); // 'idle' | 'calling' | 'incoming' | 'connecting' | 'connected'
   const [callType, setCallType] = useState(null); // 'voice' | 'video'
@@ -219,6 +227,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     callIdRef.current = null;
     isCallerRef.current = false;
     autoAcceptExecutedRef.current = false;
+    acceptingCallIdRef.current = null;
   }, [stopCallSounds, currentUserId]);
 
   const getVideoTrackOnly = useCallback(async (facingMode = 'user', avoidDeviceId = null) => {
@@ -489,6 +498,12 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       }
     };
 
+    peer.onicecandidateerror = (event) => {
+      if (DEBUG && event?.errorCode) {
+        log('ICE candidate error:', event.errorCode, event.url || '', event.errorText || '');
+      }
+    };
+
     peer.ontrack = (event) => {
       log('Received remote track', event.track.kind, 'id:', event.track.id, 'muted:', event.track.muted);
       const isIceConnected =
@@ -708,7 +723,11 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   const startCall = useCallback(async (type) => {
     log('Attempting to start call, current state:', callStateRef.current);
-    if (callStateRef.current !== 'idle') return;
+    if (callStateRef.current !== 'idle' || peerRef.current) return;
+    if (typeof window !== 'undefined' && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)) {
+      setError('Camera and microphone require an HTTPS connection (or localhost).');
+      return;
+    }
     try {
       setError('');
       setIsMutedVideo(false);
@@ -759,6 +778,19 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       log('Cannot accept call: no valid offer signal available', offerSignal);
       return;
     }
+    if (acceptingCallIdRef.current === offerSignal.callId) {
+      log('Ignoring duplicate acceptCall for active offer ID', offerSignal.callId);
+      return;
+    }
+    if (peerRef.current && callIdRef.current === offerSignal.callId) {
+      log('Peer connection already established for offer ID', offerSignal.callId);
+      return;
+    }
+    if (typeof window !== 'undefined' && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)) {
+      setError('Camera and microphone require an HTTPS connection (or localhost).');
+      return;
+    }
+    acceptingCallIdRef.current = offerSignal.callId;
     try {
       log('Accepting call with offer ID', offerSignal.callId);
       isCallerRef.current = false;
@@ -1178,26 +1210,46 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     return () => window.clearTimeout(timeoutId);
   }, [callState, closePeer]);
 
-  // Teardown cleanup on page unmount / navigation
+  // Teardown cleanup on real unmount / navigation (safe against React StrictMode simulated remount)
   useEffect(() => {
+    isMountedRef.current = true;
+    if (unmountEndTimerRef.current) {
+      window.clearTimeout(unmountEndTimerRef.current);
+      unmountEndTimerRef.current = null;
+    }
     return () => {
+      isMountedRef.current = false;
       stopCallSounds();
       const activeCallId = callIdRef.current || pendingOfferRef.current?.callId;
-      if (callStateRef.current !== 'idle' && activeCallId) {
-        sendSignalRef.current?.({
-          callType: 'call-end',
-          callId: activeCallId,
-          callerId: callerIdRef.current || pendingOfferRef.current?.callerId || currentUserId,
-          mediaType: callTypeRef.current || pendingOfferRef.current?.mediaType || 'voice',
-          status: callStateRef.current === 'connected' ? 'completed' : 'missed',
-        });
-      }
-      peerRef.current?.close();
-      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      const hadActiveCall = callStateRef.current !== 'idle' && Boolean(activeCallId);
+      const savedCallerId = callerIdRef.current || pendingOfferRef.current?.callerId || currentUserIdRef.current;
+      const savedMediaType = callTypeRef.current || pendingOfferRef.current?.mediaType || 'voice';
+      const savedStatus = callStateRef.current === 'connected' ? 'completed' : 'missed';
+
       if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
       if (iceRestartTimerRef.current) window.clearTimeout(iceRestartTimerRef.current);
+      if (iceRestartAnswerTimeoutRef.current) window.clearTimeout(iceRestartAnswerTimeoutRef.current);
+      autoAcceptExecutedRef.current = false;
+      acceptingCallIdRef.current = null;
+
+      unmountEndTimerRef.current = window.setTimeout(() => {
+        if (isMountedRef.current) return;
+        if (hadActiveCall) {
+          sendSignalRef.current?.({
+            callType: 'call-end',
+            callId: activeCallId,
+            callerId: savedCallerId,
+            mediaType: savedMediaType,
+            status: savedStatus,
+          });
+        }
+        peerRef.current?.close();
+        peerRef.current = null;
+        localStreamRef.current?.getTracks().forEach((track) => track.stop());
+        localStreamRef.current = null;
+      }, 60);
     };
-  }, [stopCallSounds, currentUserId]);
+  }, [stopCallSounds]);
 
   return {
     callState,

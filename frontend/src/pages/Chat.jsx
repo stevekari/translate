@@ -933,24 +933,8 @@ export default function Chat({ currentUserId, currentUser }) {
                   </button>
                 )}
 
-                {/* Desktop Quick Tools: Language Pill & Immersion Mode */}
+                {/* Desktop Quick Tools: Ask AI & Immersion Mode */}
                 <div className="chat-header-desktop-tools">
-                  {isAccepted && (
-                    <div className="chat-header-lang-wrapper">
-                      <button
-                        type="button"
-                        className="chat-header-translate-pill"
-                        onClick={() => setShowChatLangModal(true)}
-                        title={`Target Language: ${chatLangInfo.name} (${(chatLangInfo.code || 'ES').toUpperCase()})`}
-                      >
-                        <span className="lang-pill-icon">🌍</span>
-                        <span className="lang-pill-flag">{chatLangInfo.flag}</span>
-                        <span className="lang-pill-name">{(chatLangInfo.code || 'ES').toUpperCase()}</span>
-                        <i className="fa-solid fa-chevron-down lang-pill-arrow"></i>
-                      </button>
-                    </div>
-                  )}
-
                   {/* 🤖 Ask AI Assistant Button in Header */}
                   <button
                     type="button"

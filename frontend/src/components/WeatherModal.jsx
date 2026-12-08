@@ -73,21 +73,8 @@ export default function WeatherModal() {
 
         {/* Current Location Detection Toolbar */}
         <div className="weather-search-toolbar">
-          <div
-            style={{
-              flex: 1,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              padding: '10px 14px',
-              borderRadius: '12px',
-              background: 'rgba(255, 255, 255, 0.05)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              color: '#e2e8f0',
-              fontSize: '0.9rem',
-            }}
-          >
-            <i className="fa-solid fa-location-dot" style={{ color: '#38bdf8' }} />
+          <div className="weather-current-location-bar">
+            <i className="fa-solid fa-location-dot" />
             <span>
               {weather
                 ? `${weather.cityName}${weather.country ? `, ${weather.country}` : ''}`

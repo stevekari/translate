@@ -29,6 +29,7 @@ export default function CallPanel({
   const [hasRemoteLiveTrack, setHasRemoteLiveTrack] = useState(false);
   const [hasRemoteVideoFrame, setHasRemoteVideoFrame] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
 
   const remoteAudioRef = useRef(null);
   const remoteAudioStreamRef = useRef(null);
@@ -262,6 +263,17 @@ export default function CallPanel({
     ensurePlaying(pipVideoRef.current);
   }, [isSwapped, localStream, remoteStream, showAnyVideo, connected, isRemoteVideoMuted]);
 
+  // WhatsApp-style: auto-hide header/controls during a connected video call; tap screen to show again
+  useEffect(() => {
+    if (!controlsVisible || !connected || !showAnyVideo) return undefined;
+    const hideTimer = window.setTimeout(() => setControlsVisible(false), 5000);
+    return () => window.clearTimeout(hideTimer);
+  }, [controlsVisible, connected, showAnyVideo]);
+
+  useEffect(() => {
+    if (!connected || !showAnyVideo) setControlsVisible(true);
+  }, [connected, showAnyVideo]);
+
   // Keyboard answering when call is incoming
   useEffect(() => {
     if (!incoming) return undefined;
@@ -315,7 +327,7 @@ export default function CallPanel({
   const isPipLocalFront = !isSwapped && facingMode === 'user';
 
   return (
-    <div className={`messenger-call-overlay ${showAnyVideo ? 'video-mode' : 'voice-mode'} state-${callState}`}>
+    <div className={`messenger-call-overlay wa-call ${showAnyVideo ? 'video-mode' : 'voice-mode'} state-${callState} ${controlsVisible ? '' : 'wa-controls-hidden'}`}>
       {/* Remote Audio Track */}
       <audio
         ref={attachRemoteAudio}
@@ -335,8 +347,8 @@ export default function CallPanel({
       <header className="messenger-call-top-bar">
         <div className="messenger-top-info">
           <div className="messenger-call-badge">
-            <i className={`fa-solid ${showAnyVideo ? 'fa-video' : 'fa-phone'}`} />
-            <span>{showAnyVideo ? 'Gio Video Call' : 'Gio Audio Call'}</span>
+            <i className="fa-solid fa-lock" />
+            <span>End-to-end encrypted</span>
           </div>
 
           <h2 className="messenger-call-peer-name">{friendDisplayName}</h2>
@@ -345,7 +357,7 @@ export default function CallPanel({
             {connected ? (
               <>
                 <span className="messenger-live-dot" />
-                <span>{formatDuration(durationSec)} • Connected</span>
+                <span>{formatDuration(durationSec)}</span>
               </>
             ) : calling ? (
               <span>{t(isRinging ? 'ringing' : 'calling')}...</span>
@@ -361,7 +373,7 @@ export default function CallPanel({
       </header>
 
       {/* 3. Main Center Viewport: Full-Screen Video OR Facebook Messenger Avatar Card */}
-      <div className="messenger-main-viewport">
+      <div className="messenger-main-viewport" onClick={() => connected && showAnyVideo && setControlsVisible((prev) => !prev)}>
         {showAnyVideo && (
           <video
             ref={mainVideoRef}
@@ -407,7 +419,10 @@ export default function CallPanel({
         {showAnyVideo && (
           <div
             className={`messenger-pip-container corner-${pipCorner}`}
-            onClick={() => setIsSwapped((prev) => !prev)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsSwapped((prev) => !prev);
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();

@@ -36,6 +36,22 @@ export default function HomeNewsFeed({
   const [autoTranslate, setAutoTranslate] = useState(() => {
     return localStorage.getItem('gio_news_auto_translate') === 'true';
   });
+  const [favoriteNewsCountries, setFavoriteNewsCountries] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('gio_favorite_news_countries') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [favoriteNewsTopics, setFavoriteNewsTopics] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('gio_favorite_news_topics') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Sync target language whenever user profile or app language changes
   useEffect(() => {
@@ -493,6 +509,39 @@ export default function HomeNewsFeed({
         </div>
 
         {/* Quick Country Pills Row featuring Ghana 🇬🇭 prominently */}
+        {(favoriteNewsCountries.length > 0 || favoriteNewsTopics.length > 0) && (
+          <div className="news-following-row" aria-label="Favorite news preferences">
+            <span className="news-following-label"><i className="fa-solid fa-star"></i> Following</span>
+            {favoriteNewsCountries.map((code) => {
+              const country = NEWS_COUNTRIES.find((item) => item.code === code);
+              if (!country) return null;
+              return (
+                <button
+                  key={`fav-country-${code}`}
+                  type="button"
+                  className={`news-quick-pill news-following-pill ${activeCountry === code ? 'active' : ''}`}
+                  onClick={() => handleCountryChange(code)}
+                >
+                  {country.flag} {country.name}
+                </button>
+              );
+            })}
+            {favoriteNewsTopics.map((topicId) => {
+              const topic = NEWS_CATEGORIES.find((item) => item.id === topicId);
+              if (!topic) return null;
+              return (
+                <button
+                  key={`fav-topic-${topicId}`}
+                  type="button"
+                  className={`news-quick-pill news-following-pill ${activeCategory === topicId ? 'active' : ''}`}
+                  onClick={() => setActiveCategory(topicId)}
+                >
+                  {topic.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="news-quick-country-row">
           <button
             type="button"

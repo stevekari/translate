@@ -16,6 +16,7 @@ import PasswordStrengthMeter, { evaluatePasswordStrength } from '../components/P
 import { getFamilyDictionary, addFamilyTerm, removeFamilyTerm } from '../utils/familyDictionary';
 import { getFadingModeConfig, saveFadingModeConfig } from '../utils/fadingTranslation';
 import { WORLD_LANGUAGES } from '../utils/languages';
+import { NEWS_COUNTRIES, NEWS_CATEGORIES } from '../api/newsApi';
 
 export default function Settings({ user, onProfileUpdate, onLogout }) {
   const navigate = useNavigate();
@@ -78,6 +79,60 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
   const [newDictLang, setNewDictLang] = useState('Spanish');
   const [newDictCulture, setNewDictCulture] = useState('Family Slang');
   const [showAddDictForm, setShowAddDictForm] = useState(false);
+  const [favoriteTeams, setFavoriteTeams] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('gio_favorite_teams') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [favoriteNewsCountries, setFavoriteNewsCountries] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('gio_favorite_news_countries') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [favoriteNewsTopics, setFavoriteNewsTopics] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('gio_favorite_news_topics') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [newFavoriteTeam, setNewFavoriteTeam] = useState('');
+  const [favoriteStatus, setFavoriteStatus] = useState('');
+
+  const persistFavoriteTeams = (next) => {
+    setFavoriteTeams(next);
+    localStorage.setItem('gio_favorite_teams', JSON.stringify(next));
+  };
+
+  const persistFavoriteNewsCountries = (next) => {
+    setFavoriteNewsCountries(next);
+    localStorage.setItem('gio_favorite_news_countries', JSON.stringify(next));
+  };
+
+  const persistFavoriteNewsTopics = (next) => {
+    setFavoriteNewsTopics(next);
+    localStorage.setItem('gio_favorite_news_topics', JSON.stringify(next));
+  };
+
+  const handleAddFavoriteTeam = (e) => {
+    e.preventDefault();
+    const team = newFavoriteTeam.trim();
+    if (!team) return;
+    if (favoriteTeams.some((item) => item.toLowerCase() === team.toLowerCase())) {
+      setFavoriteStatus('This team is already in your favorites.');
+      return;
+    }
+    persistFavoriteTeams([team, ...favoriteTeams]);
+    setNewFavoriteTeam('');
+    setFavoriteStatus(`${team} added to your favorites.`);
+  };
 
   const handleToggleImmersion = () => {
     const updated = { ...fadingConfig, enabled: !fadingConfig.enabled };
@@ -698,6 +753,14 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
       badgeClass: 'fb-nav-purple',
     },
     {
+      id: 'favorites',
+      title: 'Favorites & My Feed',
+      subtitle: 'Follow teams, countries, and news topics',
+      icon: 'fa-solid fa-star',
+      badgeClass: 'fb-nav-amber',
+      count: favoriteTeams.length + favoriteNewsCountries.length + favoriteNewsTopics.length,
+    },
+    {
       id: 'family-dict',
       title: 'Family & Cultural Dictionary',
       subtitle: 'Custom idioms, nicknames & slang glossary',
@@ -755,7 +818,7 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
       icon: 'fa-solid fa-trash-can',
       badgeClass: 'fb-nav-danger',
     },
-  ], [t, blockedUsersList.length]);
+  ], [t, blockedUsersList.length, favoriteTeams.length, favoriteNewsCountries.length, favoriteNewsTopics.length]);
 
   const filteredNavSections = useMemo(() => {
     if (!settingsSearch.trim()) return navSections;
@@ -995,6 +1058,124 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
               </button>
             </div>
           </form>
+        )}
+
+        {tab === 'favorites' && (
+          <div className="settings-card fb-card favorites-settings-card">
+            <div className="fb-card-header">
+              <span className="fb-badge-meta">My Feed</span>
+              <h1>Favorites & Following</h1>
+              <p className="settings-sub">Keep your favorite teams and news preferences close so your live feeds are easier to reach.</p>
+            </div>
+
+            {favoriteStatus && (
+              <div className="favorites-status" role="status">
+                <i className="fa-solid fa-circle-check"></i>
+                <span>{favoriteStatus}</span>
+              </div>
+            )}
+
+            <section className="favorites-section">
+              <div className="favorites-section-heading">
+                <div>
+                  <h3><i className="fa-solid fa-futbol"></i> Favorite Teams</h3>
+                  <p>Use team names to quickly find their matches.</p>
+                </div>
+                <span className="favorites-count">{favoriteTeams.length}</span>
+              </div>
+              <form className="favorites-add-row" onSubmit={handleAddFavoriteTeam}>
+                <input
+                  type="text"
+                  value={newFavoriteTeam}
+                  onChange={(e) => setNewFavoriteTeam(e.target.value)}
+                  placeholder="Add a team, for example Real Madrid"
+                  aria-label="Favorite team"
+                />
+                <button type="submit" disabled={!newFavoriteTeam.trim()}>
+                  <i className="fa-solid fa-plus"></i> Add
+                </button>
+              </form>
+              <div className="favorites-chips">
+                {favoriteTeams.length === 0 ? (
+                  <span className="favorites-empty">No favorite teams yet</span>
+                ) : favoriteTeams.map((team) => (
+                  <span className="favorites-chip" key={team}>
+                    <i className="fa-solid fa-futbol"></i>
+                    {team}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        persistFavoriteTeams(favoriteTeams.filter((item) => item !== team));
+                        setFavoriteStatus(`${team} removed.`);
+                      }}
+                      aria-label={`Remove ${team}`}
+                    >
+                      <i className="fa-solid fa-xmark"></i>
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </section>
+
+            <section className="favorites-section">
+              <div className="favorites-section-heading">
+                <div>
+                  <h3><i className="fa-solid fa-earth-americas"></i> Favorite News Countries</h3>
+                  <p>Choose countries you always want available in live news.</p>
+                </div>
+              </div>
+              <div className="favorites-country-grid">
+                {NEWS_COUNTRIES.filter((country) => country.code !== 'ALL').map((country) => {
+                  const selected = favoriteNewsCountries.includes(country.code);
+                  return (
+                    <button
+                      type="button"
+                      key={country.code}
+                      className={`favorites-country-option ${selected ? 'selected' : ''}`}
+                      onClick={() => persistFavoriteNewsCountries(
+                        selected
+                          ? favoriteNewsCountries.filter((code) => code !== country.code)
+                          : [...favoriteNewsCountries, country.code]
+                      )}
+                    >
+                      <span>{country.flag}</span>
+                      <strong>{country.name}</strong>
+                      <i className={`fa-${selected ? 'solid' : 'regular'} fa-circle-check`}></i>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="favorites-section">
+              <div className="favorites-section-heading">
+                <div>
+                  <h3><i className="fa-solid fa-newspaper"></i> Favorite News Topics</h3>
+                  <p>Select topics to keep at the top of your news preferences.</p>
+                </div>
+              </div>
+              <div className="favorites-topic-grid">
+                {NEWS_CATEGORIES.map((topic) => {
+                  const selected = favoriteNewsTopics.includes(topic.id);
+                  return (
+                    <button
+                      type="button"
+                      key={topic.id}
+                      className={`favorites-topic-option ${selected ? 'selected' : ''}`}
+                      onClick={() => persistFavoriteNewsTopics(
+                        selected
+                          ? favoriteNewsTopics.filter((id) => id !== topic.id)
+                          : [...favoriteNewsTopics, topic.id]
+                      )}
+                    >
+                      <span>{topic.label}</span>
+                      <i className={`fa-${selected ? 'solid' : 'regular'} fa-star`}></i>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
         )}
 
         {/* Language & GioTranslate Tab */}

@@ -17,6 +17,14 @@ export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live
       return [];
     }
   });
+  const [favoriteTeams, setFavoriteTeams] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('gio_favorite_teams') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
   const [selectedLeague, setSelectedLeague] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMatch, setSelectedMatch] = useState(null);
@@ -171,8 +179,17 @@ export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live
     // Live toggle
     if (liveOnly && !m.isLive) return false;
 
-    // Favorites
-    if (favoritesOnly && !favorites.includes(m.id)) return false;
+    // Favorites (saved matches or followed teams)
+    if (favoritesOnly) {
+      const followsTeam = favoriteTeams.some((team) => {
+        const needle = String(team).trim().toLowerCase();
+        return needle && (
+          String(m.homeTeam || '').toLowerCase().includes(needle) ||
+          String(m.awayTeam || '').toLowerCase().includes(needle)
+        );
+      });
+      if (!favorites.includes(m.id) && !followsTeam) return false;
+    }
 
     // League
     if (selectedLeague !== 'all' && m.leagueCode !== selectedLeague) return false;
@@ -340,8 +357,8 @@ export default function LiveScoresModal({ isOpen, onClose, initialFilter = 'live
               title="Filter by bookmarked matches"
             >
               <i className={`fa-${favoritesOnly ? 'solid' : 'regular'} fa-star`}></i>
-              <span>Favorites</span>
-              <span className="view-tab-count">{favorites.length}</span>
+              <span>My Favorites</span>
+              <span className="view-tab-count">{favorites.length + favoriteTeams.length}</span>
             </button>
 
             {/* Return to Normal / Clear Filters */}

@@ -82,6 +82,8 @@ public class SecurityConfig {
                                 "/calls/**",
                                 "/api/calls",
                                 "/api/calls/**",
+                                "/mint-call-token",
+                                "/api/mint-call-token",
                                 "/chat/**",
                                 "/error",
                                 "/static/**",

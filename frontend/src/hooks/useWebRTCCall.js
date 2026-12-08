@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MeteredPeer } from '@metered-ca/realtime';
 import api from '../api/axios';
 import { useLanguage } from '../contexts/LanguageContext';
 import { callSounds } from '../utils/callSounds';
@@ -247,9 +248,31 @@ export async function runWebRtcRelayDiagnostic() {
   return report;
 }
 
+async function fetchMeteredCallSession(room, peerId) {
+  const envPublicKey = (import.meta.env.VITE_METERED_PUBLIC_KEY || '').trim();
+  const envAppId = (import.meta.env.VITE_METERED_APP_ID || '').trim();
+  for (const endpoint of ['/api/mint-call-token', '/mint-call-token', '/api/calls/mint-call-token']) {
+    try {
+      const res = await api.post(endpoint, { room, peerId }, { timeout: 6000 });
+      if (res?.data && typeof res.data === 'object') {
+        if (res.data.enabled && (res.data.token || res.data.apiKey) && res.data.channel) {
+          return res.data;
+        }
+        break;
+      }
+    } catch (_) {}
+  }
+  if (envPublicKey) {
+    const channel = envAppId && !String(room).startsWith('app_') ? `${envAppId}/${room}` : room;
+    return { enabled: true, mode: 'publicKey', apiKey: envPublicKey, channel };
+  }
+  return { enabled: false };
+}
+
 export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSignal, autoAccept = false, initialOffer = null }) {
   const { t } = useLanguage();
   const peerRef = useRef(null);
+  const meteredPeerRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pendingOfferRef = useRef(null);
@@ -323,6 +346,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     if (String(prevConvIdRef.current) !== String(conversationId)) {
       prevConvIdRef.current = conversationId;
       stopCallSounds();
+      try { meteredPeerRef.current?.close?.(); } catch (_) {}
+      meteredPeerRef.current = null;
       peerRef.current?.close();
       peerRef.current = null;
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -374,6 +399,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       });
       callSounds.playEndedSound();
     }
+    try { meteredPeerRef.current?.close?.(); } catch (_) {}
+    meteredPeerRef.current = null;
     peerRef.current?.close();
     peerRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -946,9 +973,127 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     }
   }, [addIceCandidateSafe]);
 
+  const createMeteredPeerSession = useCallback(async (type, roomName) => {
+    const peerId = `user-${currentUserIdRef.current || 'peer'}-${Date.now().toString(36)}`;
+    const session = await fetchMeteredCallSession(roomName, peerId);
+    if (!session?.enabled || !session.channel) {
+      return null;
+    }
+
+    const stream = await getMediaStream(type, currentFacingModeRef.current);
+    let initialCachedToken = session.token || null;
+
+    const mPeer = new MeteredPeer(
+      session.mode === 'publicKey'
+        ? { apiKey: session.apiKey }
+        : {
+            tokenProvider: async () => {
+              if (initialCachedToken) {
+                const tok = initialCachedToken;
+                initialCachedToken = null;
+                return tok;
+              }
+              for (const ep of ['/api/mint-call-token', '/mint-call-token', '/api/calls/mint-call-token']) {
+                try {
+                  const r = await api.post(ep, { room: session.channel, peerId }, { timeout: 6000 });
+                  if (r?.data?.token) return r.data.token;
+                } catch (_) {}
+              }
+              throw new Error('token mint failed');
+            },
+          }
+    );
+
+    const publishMergedRemoteTrack = (track) => {
+      if (!track) return;
+      if (!remoteStreamRef.current) {
+        remoteStreamRef.current = new MediaStream();
+      }
+      try {
+        track.enabled = true;
+      } catch (_) {}
+      const stale = remoteStreamRef.current
+        .getTracks()
+        .filter((existing) => existing.kind === track.kind && existing.id !== track.id);
+      stale.forEach((s) => remoteStreamRef.current.removeTrack(s));
+      const exists = remoteStreamRef.current.getTracks().some((existing) => existing.id === track.id);
+      if (!exists) {
+        remoteStreamRef.current.addTrack(track);
+      }
+      if (track.kind === 'video') {
+        setIsRemoteVideoMuted(false);
+        callTypeRef.current = 'video';
+        setCallType('video');
+      }
+      const emit = () => {
+        if (remoteStreamRef.current) {
+          setRemoteStream(new MediaStream(remoteStreamRef.current.getTracks()));
+        }
+      };
+      track.onunmute = () => {
+        if (track.kind === 'video') {
+          setIsRemoteVideoMuted(false);
+          callTypeRef.current = 'video';
+          setCallType('video');
+        }
+        emit();
+      };
+      track.onmute = emit;
+      track.onended = emit;
+      emit();
+    };
+
+    const markConnected = () => {
+      if (timeoutRef.current) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+      setError('');
+      stopCallSounds();
+      setIsRinging(false);
+      if (callStateRef.current !== 'connected') {
+        callStateRef.current = 'connected';
+        setCallState('connected');
+        callSounds.playConnectedSound();
+      }
+    };
+
+    mPeer.on('peer-joined', ({ peer: remote }) => {
+      log('MeteredPeer remote joined:', remote.id);
+      remote.on('stream-added', ({ stream: rStream }) => {
+        markConnected();
+        rStream.getTracks().forEach((tr) => publishMergedRemoteTrack(tr));
+      });
+      remote.on('track', ({ track }) => {
+        markConnected();
+        publishMergedRemoteTrack(track);
+      });
+      remote.on('state-change', ({ to }) => {
+        log('MeteredPeer remote state:', to);
+        if (to === 'connected') {
+          markConnected();
+        }
+      });
+    });
+
+    mPeer.on('error', ({ err }) => {
+      log('MeteredPeer error:', err?.message || err);
+    });
+
+    mPeer.addStream(stream, { role: 'camera', label: type === 'video' ? 'front cam' : 'voice' });
+    await mPeer.join(session.channel);
+
+    meteredPeerRef.current = mPeer;
+    localStreamRef.current = stream;
+    setLocalStream(stream);
+    callTypeRef.current = type;
+    setCallType(type);
+    return { mPeer, channel: session.channel };
+  }, [getMediaStream, stopCallSounds]);
+
   const startCall = useCallback(async (type) => {
     log('Attempting to start call, current state:', callStateRef.current);
-    if (callStateRef.current !== 'idle' || peerRef.current) return;
+    if (callStateRef.current !== 'idle' || peerRef.current || meteredPeerRef.current) return;
     if (typeof window !== 'undefined' && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)) {
       setError('Camera and microphone require an HTTPS connection (or localhost).');
       return;
@@ -972,6 +1117,21 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       handledEventsRef.current.clear();
       timeoutRef.current = window.setTimeout(() => closePeer(true), 60000);
 
+      const metered = await createMeteredPeerSession(type, `call-${callIdRef.current}`);
+      if (metered) {
+        log('MeteredPeer joined channel, sending call-offer:', metered.channel);
+        sendSignalRef.current?.({
+          callType: 'call-offer',
+          callId: callIdRef.current,
+          callerId: currentUserId,
+          mediaType: type,
+          ringing: true,
+          transport: 'metered-realtime',
+          meteredChannel: metered.channel,
+        });
+        return;
+      }
+
       const peer = await createPeer(type, null);
       log('Peer created, creating offer');
       const offer = await peer.createOffer({
@@ -994,12 +1154,14 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       setError(t('callError'));
       closePeer(false);
     }
-  }, [closePeer, createPeer, stopCallSounds, t, currentUserId]);
+  }, [closePeer, createMeteredPeerSession, createPeer, stopCallSounds, t, currentUserId]);
 
   const acceptCall = useCallback(async (customOffer) => {
     // If customOffer is a DOM event or missing offer, fallback to pendingOfferRef.current
-    const offerSignal = (customOffer && customOffer.offer) ? customOffer : pendingOfferRef.current;
-    if (!offerSignal || !offerSignal.offer) {
+    const offerSignal = (customOffer && (customOffer.offer || customOffer.meteredChannel))
+      ? customOffer
+      : pendingOfferRef.current;
+    if (!offerSignal || (!offerSignal.offer && !offerSignal.meteredChannel)) {
       log('Cannot accept call: no valid offer signal available', offerSignal);
       return;
     }
@@ -1007,7 +1169,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       log('Ignoring duplicate acceptCall for active offer ID', offerSignal.callId);
       return;
     }
-    if (peerRef.current && callIdRef.current === offerSignal.callId) {
+    if ((peerRef.current || meteredPeerRef.current) && callIdRef.current === offerSignal.callId) {
       log('Peer connection already established for offer ID', offerSignal.callId);
       return;
     }
@@ -1044,6 +1206,18 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         callId: offerSignal.callId,
       });
 
+      if (offerSignal.transport === 'metered-realtime' && offerSignal.meteredChannel) {
+        await createMeteredPeerSession(offerSignal.mediaType, offerSignal.meteredChannel);
+        sendSignalRef.current?.({
+          callType: 'call-answer',
+          callId: callIdRef.current,
+          callerId: callerIdRef.current,
+          transport: 'metered-realtime',
+        });
+        pendingOfferRef.current = null;
+        return;
+      }
+
       const peer = await createPeer(offerSignal.mediaType, offerSignal.offer);
 
       // Flush candidates queued in IncomingCallPopup + pendingIceCandidatesRef + global buffer
@@ -1079,7 +1253,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       setError(t('acceptCallError'));
       closePeer(false);
     }
-  }, [addIceCandidateSafe, closePeer, createPeer, flushPendingIceCandidates, stopCallSounds, t]);
+  }, [addIceCandidateSafe, closePeer, createMeteredPeerSession, createPeer, flushPendingIceCandidates, stopCallSounds, t]);
 
   const toggleMuteAudio = useCallback(() => {
     if (localStreamRef.current) {
@@ -1114,7 +1288,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       setCallType('video');
       setIsMutedVideo(false);
 
-      if (peerRef.current) {
+      if (meteredPeerRef.current) {
+        try {
+          meteredPeerRef.current.addStream(localStreamRef.current, { role: 'camera', label: 'front cam' });
+        } catch (mErr) {
+          log('MeteredPeer addStream upgrade error:', mErr);
+        }
+      } else if (peerRef.current) {
         const transceivers = peerRef.current.getTransceivers ? peerRef.current.getTransceivers() : [];
         let videoTransceiver = transceivers.find(
           (tr) => tr.receiver?.track?.kind === 'video' || tr.sender?.track?.kind === 'video'
@@ -1188,7 +1368,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   }, [getVideoTrackOnly]);
 
   const switchCamera = useCallback(async () => {
-    if (!peerRef.current || !localStreamRef.current) return;
+    if ((!peerRef.current && !meteredPeerRef.current) || !localStreamRef.current) return;
     let acquiredTrack = null;
     try {
       const nextFacing = currentFacingModeRef.current === 'user' ? 'environment' : 'user';
@@ -1207,16 +1387,20 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       newVideoTrack.enabled = !isMutedVideo;
       localStreamRef.current.addTrack(newVideoTrack);
 
-      const senders = peerRef.current.getSenders ? peerRef.current.getSenders() : [];
-      let videoSender = senders.find((s) => s.track && s.track.kind === 'video');
-      if (!videoSender) {
-        videoSender = senders.find((s) => !s.track);
-      }
-      if (videoSender && typeof videoSender.replaceTrack === 'function') {
-        await videoSender.replaceTrack(newVideoTrack);
-        log('Switched camera sender track to', nextFacing);
-      } else if (typeof peerRef.current.addTrack === 'function') {
-        peerRef.current.addTrack(newVideoTrack, localStreamRef.current);
+      if (meteredPeerRef.current && oldVideoTracks[0]) {
+        await meteredPeerRef.current.replaceTrack(oldVideoTracks[0], newVideoTrack);
+      } else if (peerRef.current) {
+        const senders = peerRef.current.getSenders ? peerRef.current.getSenders() : [];
+        let videoSender = senders.find((s) => s.track && s.track.kind === 'video');
+        if (!videoSender) {
+          videoSender = senders.find((s) => !s.track);
+        }
+        if (videoSender && typeof videoSender.replaceTrack === 'function') {
+          await videoSender.replaceTrack(newVideoTrack);
+          log('Switched camera sender track to', nextFacing);
+        } else if (typeof peerRef.current.addTrack === 'function') {
+          peerRef.current.addTrack(newVideoTrack, localStreamRef.current);
+        }
       }
 
       oldVideoTracks.forEach((track) => {
@@ -1312,7 +1496,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         signal.callId === callIdRef.current && isCallerRef.current) {
         log('Remote side requested ICE restart after a network change');
         triggerRealIceRestart(Boolean(signal.forceRelay));
-      } else if (signal.callType === 'call-answer' && peerRef.current) {
+      } else if (signal.callType === 'call-answer' && (peerRef.current || meteredPeerRef.current)) {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         const ansKey = `answer-${signal.callId}-${signal.renegotiate ? `${signal.answer?.sdp?.length || 0}-${signal.answer?.sdp?.slice(-32)}` : 'initial'}`;
         if (handledEventsRef.current.has(ansKey)) return;
@@ -1321,6 +1505,19 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         log('Received call-answer signal');
         stopCallSounds();
         setIsRinging(false);
+        if (timeoutRef.current) {
+          window.clearTimeout(timeoutRef.current);
+          timeoutRef.current = null;
+        }
+
+        if (signal.transport === 'metered-realtime' || (!signal.answer && meteredPeerRef.current)) {
+          if (callStateRef.current !== 'connected') {
+            callStateRef.current = 'connecting';
+            setCallState('connecting');
+          }
+          return;
+        }
+
         const alreadyConnected =
           peerRef.current.iceConnectionState === 'connected' ||
           peerRef.current.iceConnectionState === 'completed' ||
@@ -1328,11 +1525,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         if (!signal.renegotiate && !alreadyConnected) {
           callStateRef.current = 'connecting';
           setCallState('connecting');
-        }
-
-        if (timeoutRef.current) {
-          window.clearTimeout(timeoutRef.current);
-          timeoutRef.current = null;
         }
 
         peerRef.current.setRemoteDescription(new RTCSessionDescription(signal.answer))
@@ -1365,7 +1557,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       } else if (signal.callType === 'ice-candidate') {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         if (signal.candidate && signal.candidate.candidate) {
-          if (peerRef.current) {
+          if (meteredPeerRef.current) {
+        try {
+          meteredPeerRef.current.addStream(localStreamRef.current, { role: 'camera', label: 'front cam' });
+        } catch (mErr) {
+          log('MeteredPeer addStream upgrade error:', mErr);
+        }
+      } else if (peerRef.current) {
             addIceCandidateSafe(peerRef.current, signal.candidate);
           } else {
             try {
@@ -1424,7 +1622,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
   // Initial auto-accept check if offer was preloaded in navigation state
   useEffect(() => {
-    if (initialOffer?.offer && autoAccept && !autoAcceptExecutedRef.current) {
+    if ((initialOffer?.offer || initialOffer?.meteredChannel) && autoAccept && !autoAcceptExecutedRef.current) {
       autoAcceptExecutedRef.current = true;
       callIdRef.current = initialOffer.callId;
       callerIdRef.current = initialOffer.callerId || initialOffer.senderId;
@@ -1483,6 +1681,8 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
             status: savedStatus,
           });
         }
+        try { meteredPeerRef.current?.close?.(); } catch (_) {}
+        meteredPeerRef.current = null;
         peerRef.current?.close();
         peerRef.current = null;
         localStreamRef.current?.getTracks().forEach((track) => track.stop());

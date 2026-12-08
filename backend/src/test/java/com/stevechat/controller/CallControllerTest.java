@@ -41,4 +41,31 @@ class CallControllerTest {
         }
         assertTrue(hasOpenRelayTurn);
     }
+
+    @Test
+    void normalizesMeteredDomainsAndFullUrlsCleanly() {
+        assertEquals("giochat", CallController.normalizeMeteredAppName("https://giochat.metered.live/"));
+        assertEquals("giochat", CallController.normalizeMeteredAppName("giochat.metered.live"));
+        assertEquals(
+                "https://giochat.metered.live/api/v1/turn/credentials?apiKey=abc-123",
+                CallController.normalizeMeteredEndpoint("", "https://giochat.metered.live", "abc-123")
+        );
+        assertEquals(
+                "https://giochat.metered.live/api/v1/turn/credentials?apiKey=xyz-789",
+                CallController.normalizeMeteredEndpoint("https://giochat.metered.live/api/v1/turn/credentials?apiKey=xyz-789", "", "")
+        );
+    }
+
+    @Test
+    void mintsLocalRmsJwtAndBuildsRealtimeChannels() {
+        assertEquals("app_xyz/call-room-42", CallController.buildRealtimeChannel("app_xyz", "call-room-42"));
+        assertEquals("app_xyz/call-room-42", CallController.buildRealtimeChannel("app_xyz", "app_xyz/call-room-42"));
+        String[] pair = CallController.resolveRealtimeKeyPair("sk_id_abc:sk_secret_def", "");
+        assertEquals("sk_id_abc", pair[0]);
+        assertEquals("sk_secret_def", pair[1]);
+
+        String jwt = CallController.signLocalRmsJwt("sk_id_abc", "sk_secret_def_1234567890", "user_1", "app_xyz/call-room-42", "Stephen", 3600L);
+        assertNotNull(jwt);
+        assertEquals(3, jwt.split("\\.").length);
+    }
 }

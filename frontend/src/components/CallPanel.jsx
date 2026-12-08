@@ -28,8 +28,11 @@ export default function CallPanel({
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [hasRemoteLiveTrack, setHasRemoteLiveTrack] = useState(false);
   const [hasRemoteVideoFrame, setHasRemoteVideoFrame] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   const remoteAudioRef = useRef(null);
+  const remoteAudioStreamRef = useRef(null);
+  const lastAudioTrackKeyRef = useRef('');
   const mainVideoRef = useRef(null);
   const pipVideoRef = useRef(null);
 
@@ -103,24 +106,98 @@ export default function CallPanel({
     };
   }, [remoteStream, isRemoteVideoMuted, hasRemoteVideoFrame]);
 
-  // Keep remote audio track playing
+  // Keep remote audio track playing reliably (never reset srcObject on video-only updates)
+  const tryPlayRemoteAudio = useCallback(() => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl || !audioEl.srcObject) return;
+    audioEl.muted = false;
+    audioEl.volume = 1;
+    const playPromise = audioEl.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          setAudioBlocked(false);
+        })
+        .catch(() => {
+          setAudioBlocked(true);
+        });
+    }
+  }, []);
+
+  const syncRemoteAudioStream = useCallback(() => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl || !remoteStream) return;
+    const audioTracks = remoteStream
+      .getAudioTracks()
+      .filter((track) => track.readyState !== 'ended');
+    if (audioTracks.length === 0) return;
+
+    audioTracks.forEach((track) => {
+      try {
+        track.enabled = true;
+      } catch (_) {}
+    });
+
+    const nextKey = audioTracks.map((track) => track.id).sort().join('|');
+    if (nextKey !== lastAudioTrackKeyRef.current || !audioEl.srcObject) {
+      lastAudioTrackKeyRef.current = nextKey;
+      remoteAudioStreamRef.current = new MediaStream(audioTracks);
+      audioEl.srcObject = remoteAudioStreamRef.current;
+    }
+    tryPlayRemoteAudio();
+  }, [remoteStream, tryPlayRemoteAudio]);
+
   const attachRemoteAudio = useCallback(
     (node) => {
       remoteAudioRef.current = node;
       if (node && remoteStream) {
-        node.srcObject = remoteStream;
-        node.play().catch(() => {});
+        syncRemoteAudioStream();
       }
     },
-    [remoteStream]
+    [remoteStream, syncRemoteAudioStream]
   );
 
   useEffect(() => {
-    if (remoteAudioRef.current && remoteStream) {
-      remoteAudioRef.current.srcObject = remoteStream;
-      remoteAudioRef.current.play().catch(() => {});
+    if (!remoteStream) {
+      lastAudioTrackKeyRef.current = '';
+      remoteAudioStreamRef.current = null;
+      setAudioBlocked(false);
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = null;
+      }
+      return undefined;
     }
-  }, [remoteStream]);
+
+    syncRemoteAudioStream();
+    const audioTracks = remoteStream.getAudioTracks();
+    const handleAudioChange = () => syncRemoteAudioStream();
+    audioTracks.forEach((track) => {
+      track.addEventListener('unmute', handleAudioChange);
+    });
+    remoteStream.addEventListener?.('addtrack', handleAudioChange);
+    return () => {
+      audioTracks.forEach((track) => {
+        track.removeEventListener('unmute', handleAudioChange);
+      });
+      remoteStream.removeEventListener?.('addtrack', handleAudioChange);
+    };
+  }, [remoteStream, connected, syncRemoteAudioStream]);
+
+  // Retry audio playback on any user tap/click/keypress if the browser blocked autoplay
+  useEffect(() => {
+    if (!audioBlocked || callState === 'idle') return undefined;
+    const unlockAudio = () => {
+      tryPlayRemoteAudio();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('touchstart', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio);
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('touchstart', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, [audioBlocked, callState, tryPlayRemoteAudio]);
 
   const hasLocalVideo = Boolean(
     localStream &&
@@ -244,7 +321,8 @@ export default function CallPanel({
         ref={attachRemoteAudio}
         autoPlay
         playsInline
-        onLoadedMetadata={(e) => e.target.play().catch(() => {})}
+        onLoadedMetadata={tryPlayRemoteAudio}
+        onCanPlay={tryPlayRemoteAudio}
       />
 
       {/* 1. Ambient Blurred Backdrop */}
@@ -398,6 +476,17 @@ export default function CallPanel({
       </div>
 
       {error && <div className="messenger-call-error-toast">{error}</div>}
+
+      {audioBlocked && (
+        <button
+          type="button"
+          className="messenger-audio-unlock-btn"
+          onClick={tryPlayRemoteAudio}
+        >
+          <i className="fa-solid fa-volume-high" />
+          <span>Tap to Enable Sound</span>
+        </button>
+      )}
 
       {/* 5. Floating Bottom Control Dock (Facebook Messenger Style) */}
       <footer className="messenger-call-bottom-dock">

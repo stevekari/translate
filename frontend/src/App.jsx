@@ -36,12 +36,13 @@ function IncomingCallManager({ user }) {
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const activeUserId = user?.userId || user?.id;
   const handleMessage = useCallback((message) => {
-    if (String(message.senderId) !== String(user?.userId)) {
+    if (String(message.senderId) !== String(activeUserId)) {
       dispatch(addMessage({ conversationId: message.conversationId, message }));
     }
-  }, [dispatch, user?.userId]);
-  const { incomingCall, dismissCall, declineCall } = useIncomingCallNotifications(user?.userId, handleMessage);
+  }, [dispatch, activeUserId]);
+  const { incomingCall, dismissCall, declineCall } = useIncomingCallNotifications(activeUserId, handleMessage);
 
   useEffect(() => {
     if (!user) return;

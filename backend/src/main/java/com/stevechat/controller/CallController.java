@@ -105,31 +105,35 @@ public class CallController {
             String s = urlsObj.toString().toLowerCase();
             return s.contains("turn:") || s.contains("turns:");
         });
+        String turnProvider = "openrelay-fallback";
+        if (hasText(customTurnUrls) && hasConfiguredTurn) {
+            turnProvider = "custom";
+        } else if (hasText(cloudflareTurnKeyId) && hasText(cloudflareTurnApiToken) && hasConfiguredTurn) {
+            turnProvider = "cloudflare";
+        } else if (hasText(meteredAppName) && hasText(meteredApiKey) && hasConfiguredTurn) {
+            turnProvider = "metered";
+        }
+
         if (!hasConfiguredTurn) {
             Map<String, Object> publicTurn = new LinkedHashMap<>();
             publicTurn.put("urls", List.of(
-                    "turn:standard.relay.metered.ca:80",
-                    "turn:standard.relay.metered.ca:80?transport=tcp",
-                    "turn:standard.relay.metered.ca:443",
-                    "turn:standard.relay.metered.ca:443?transport=tcp",
-                    "turns:standard.relay.metered.ca:443?transport=tcp",
-                    "turn:global.relay.metered.ca:80",
-                    "turns:global.relay.metered.ca:443?transport=tcp"
+                    "turn:openrelay.metered.ca:80",
+                    "turn:openrelay.metered.ca:80?transport=tcp",
+                    "turn:openrelay.metered.ca:443",
+                    "turn:openrelay.metered.ca:443?transport=tcp",
+                    "turns:openrelay.metered.ca:443?transport=tcp"
             ));
             publicTurn.put("username", "openrelayproject");
             publicTurn.put("credential", "openrelayproject");
             iceServers.add(publicTurn);
         }
 
-        // 5. Reliable global public STUN servers (always included for fast direct & hole-punching paths)
+        // 5. Reliable global public STUN servers (credential-less entries for cross-browser compatibility)
         iceServers.add(Map.of("urls", "stun:stun.cloudflare.com:3478"));
+        iceServers.add(Map.of("urls", "stun:openrelay.metered.ca:80"));
         iceServers.add(Map.of("urls", "stun:stun.l.google.com:19302"));
         iceServers.add(Map.of("urls", "stun:stun1.l.google.com:19302"));
-        iceServers.add(Map.of("urls", "stun:stun2.l.google.com:19302"));
-        iceServers.add(Map.of("urls", "stun:stun3.l.google.com:19302"));
-        iceServers.add(Map.of("urls", "stun:stun4.l.google.com:19302"));
         iceServers.add(Map.of("urls", "stun:global.stun.twilio.com:3478"));
-        iceServers.add(Map.of("urls", "stun:stun.stunprotocol.org:3478"));
 
         boolean hasTurn = iceServers.stream().anyMatch(entry -> {
             Object urlsObj = entry.get("urls");
@@ -141,6 +145,8 @@ public class CallController {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("iceServers", iceServers);
         body.put("hasTurn", hasTurn);
+        body.put("hasDedicatedTurn", hasConfiguredTurn);
+        body.put("turnProvider", turnProvider);
         return ResponseEntity.ok(body);
     }
 

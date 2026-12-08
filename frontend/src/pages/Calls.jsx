@@ -6,6 +6,7 @@ import { resolveAvatarUrl } from '../utils/avatarUrl';
 import { useLanguage } from '../contexts/LanguageContext';
 import { setUserStatuses } from '../store/slices/presenceSlice';
 import { getPresenceMap } from '../api/userApi';
+import { runWebRtcRelayDiagnostic } from '../hooks/useWebRTCCall';
 import '../styles/calls.css';
 
 export default function Calls({ currentUserId }) {
@@ -17,6 +18,18 @@ export default function Calls({ currentUserId }) {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all'); // 'all' | 'missed' | 'received' | 'outgoing'
   const [search, setSearch] = useState('');
+  const [diagRunning, setDiagRunning] = useState(false);
+  const [diagReport, setDiagReport] = useState(null);
+
+  const handleRunCallDiagnostic = async () => {
+    setDiagRunning(true);
+    try {
+      const report = await runWebRtcRelayDiagnostic();
+      setDiagReport(report);
+    } finally {
+      setDiagRunning(false);
+    }
+  };
 
   const onlineIds = useSelector((state) => state.presence?.onlineUserIds || []);
   const userStatuses = useSelector((state) => state.presence?.userStatuses || {});
@@ -214,6 +227,38 @@ export default function Calls({ currentUserId }) {
               </button>
             )}
           </div>
+
+          <div className="calls-diag-bar">
+            <div className="calls-diag-info">
+              <i className="fa-solid fa-tower-broadcast" />
+              <span>Cross-Network Video &amp; Voice Check</span>
+            </div>
+            <button
+              type="button"
+              className="calls-diag-btn"
+              onClick={handleRunCallDiagnostic}
+              disabled={diagRunning}
+            >
+              {diagRunning ? 'Testing TURN Relay...' : 'Test TURN & Mic'}
+            </button>
+          </div>
+
+          {diagReport && (
+            <div className={`calls-diag-result ${diagReport.relayCandidates > 0 && diagReport.relayLoopbackOk ? 'ok' : 'warn'}`}>
+              <div className="calls-diag-badges">
+                <span>HTTPS: {diagReport.isSecureContext ? 'OK' : 'Required'}</span>
+                <span>Mic: {diagReport.micPermissionOk ? 'Ready' : 'Check Browser Permission'}</span>
+                <span>TURN Provider: {diagReport.turnProvider}</span>
+                <span>Relay Candidates: {diagReport.relayCandidates}</span>
+                <span>Relay Tunnel: {diagReport.relayLoopbackOk ? 'Connected' : 'Blocked / Slow'}</span>
+              </div>
+              {diagReport.relayCandidates === 0 && (
+                <p className="calls-diag-hint">
+                  No TURN relay candidate responded on this network. For reliable calls on mobile data or strict Wi-Fi, set CLOUDFLARE_TURN_KEY_ID &amp; CLOUDFLARE_TURN_API_TOKEN (or METERED_APP_NAME &amp; METERED_API_KEY) on your backend.
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Call List Content */}

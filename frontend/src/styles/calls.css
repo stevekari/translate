@@ -116,6 +116,85 @@
     justify-content: center;
 }
 
+.calls-diag-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    flex-wrap: wrap;
+}
+
+.calls-diag-info {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.calls-diag-info i {
+    color: var(--accent);
+}
+
+.calls-diag-btn {
+    padding: 6px 12px;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface-hi);
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.calls-diag-btn:hover:not(:disabled) {
+    background: var(--card-hover, var(--surface-hi));
+    border-color: var(--accent);
+}
+
+.calls-diag-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+.calls-diag-result {
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 0.8rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.calls-diag-result.ok {
+    border-color: rgba(34, 197, 94, 0.4);
+    background: rgba(34, 197, 94, 0.08);
+}
+
+.calls-diag-result.warn {
+    border-color: rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.09);
+}
+
+.calls-diag-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-weight: 600;
+}
+
+.calls-diag-hint {
+    margin: 8px 0 0;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
 /* Call List Items */
 .calls-list-content {
     flex: 1;

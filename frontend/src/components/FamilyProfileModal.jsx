@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   FAMILY_ROLES,
+  getFamilyGroups,
   getFriendFamilyProfile,
   saveFriendFamilyProfile,
 } from '../utils/familyProfiles';
@@ -11,17 +12,25 @@ export default function FamilyProfileModal({ friend, onClose, onSaved }) {
 
   const [selectedRole, setSelectedRole] = useState('friend');
   const [formalityTone, setFormalityTone] = useState('Standard');
+  const [familyGroupId, setFamilyGroupId] = useState('spain-ghana');
+  const [birthday, setBirthday] = useState('');
   const [customNote, setCustomNote] = useState('');
   const [isSaved, setIsSaved] = useState(false);
+
+  const groups = getFamilyGroups();
 
   useEffect(() => {
     const existing = getFriendFamilyProfile(friendId);
     if (existing) {
       if (existing.roleId) setSelectedRole(existing.roleId);
       if (existing.formalityTone) setFormalityTone(existing.formalityTone);
+      if (existing.familyGroupId) setFamilyGroupId(existing.familyGroupId);
+      if (existing.birthday) setBirthday(existing.birthday);
       if (existing.customNote) setCustomNote(existing.customNote);
+    } else if (friend?.birthDate) {
+      setBirthday(friend.birthDate);
     }
-  }, [friendId]);
+  }, [friendId, friend?.birthDate]);
 
   const handleRoleSelect = (role) => {
     setSelectedRole(role.id);
@@ -37,6 +46,9 @@ export default function FamilyProfileModal({ friend, onClose, onSaved }) {
       roleId: selectedRole,
       roleLabel: roleObj.label,
       roleIcon: roleObj.icon,
+      isFamilyMember: roleObj.id !== 'friend',
+      familyGroupId,
+      birthday: birthday || '',
       formalityTone,
       customNote: customNote.trim(),
     });
@@ -45,21 +57,20 @@ export default function FamilyProfileModal({ friend, onClose, onSaved }) {
     onSaved?.(saved);
     setTimeout(() => {
       onClose();
-    }, 600);
+    }, 500);
   };
 
   return (
     <div className="unique-modal-backdrop" onClick={onClose}>
       <div className="unique-modal-card profile-role-card" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
         <div className="unique-modal-header">
           <div className="unique-modal-title-row">
             <span className="unique-icon-badge family-badge">
               <i className="fa-solid fa-people-roof" />
             </span>
             <div>
-              <h2 className="unique-modal-title">Family Language Profile</h2>
-              <p className="unique-modal-sub">Set familial role & cultural tone for {friendName}</p>
+              <h2 className="unique-modal-title">Family Connection &amp; Birthday</h2>
+              <p className="unique-modal-sub">Set relationship, family group &amp; birthday reminder for {friendName}</p>
             </div>
           </div>
           <button type="button" className="unique-modal-close" onClick={onClose}>
@@ -68,7 +79,6 @@ export default function FamilyProfileModal({ friend, onClose, onSaved }) {
         </div>
 
         <form onSubmit={handleSave} className="family-role-form">
-          {/* Select Relationship Role */}
           <div className="role-section-label">Select Relationship:</div>
           <div className="role-options-grid">
             {FAMILY_ROLES.map((role) => {
@@ -87,8 +97,34 @@ export default function FamilyProfileModal({ friend, onClose, onSaved }) {
             })}
           </div>
 
-          {/* Formality Tone Preference */}
-          <div className="role-section-label">Translation Tone & Respect Level:</div>
+          <div className="family-two-col-fields">
+            <div>
+              <div className="role-section-label">Family Group:</div>
+              <select
+                value={familyGroupId}
+                onChange={(e) => setFamilyGroupId(e.target.value)}
+                className="role-note-input"
+              >
+                {groups.map((grp) => (
+                  <option key={grp.id} value={grp.id}>
+                    {grp.emoji} {grp.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="role-section-label">Birthday Reminder:</div>
+              <input
+                type="date"
+                value={birthday}
+                onChange={(e) => setBirthday(e.target.value)}
+                className="role-note-input"
+              />
+            </div>
+          </div>
+
+          <div className="role-section-label">Translation Tone &amp; Respect Level:</div>
           <div className="tone-selector-row">
             {['Respectful / Formal', 'Standard', 'Informal / Playful'].map((tone) => (
               <button
@@ -102,11 +138,10 @@ export default function FamilyProfileModal({ friend, onClose, onSaved }) {
             ))}
           </div>
 
-          {/* Cultural Notes */}
           <div className="role-section-label">Personal Cultural Note (Optional):</div>
           <input
             type="text"
-            placeholder="e.g. Speaks Asante Twi; loves polite greetings"
+            placeholder="e.g. Speaks Asante Twi; prefers evening voice calls"
             value={customNote}
             onChange={(e) => setCustomNote(e.target.value)}
             className="role-note-input"

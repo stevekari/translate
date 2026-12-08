@@ -87,6 +87,51 @@ function getIceCandidateKey(candidate) {
   return `${candidate.usernameFragment || ''}|${candidate.sdpMid || ''}|${candidate.sdpMLineIndex ?? ''}|${candidate.candidate}`;
 }
 
+function detectInitialLowDataMode() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const saved = localStorage.getItem('gio_low_data_mode');
+    if (saved === 'true') return true;
+    if (saved === 'false') return false;
+  } catch (_) {}
+  const conn = typeof navigator !== 'undefined'
+    ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection)
+    : null;
+  if (conn?.saveData) return true;
+  if (conn?.effectiveType && ['slow-2g', '2g', '3g'].includes(String(conn.effectiveType).toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
+async function applyPeerEncodingProfile(peer, useLowData) {
+  if (!peer || typeof peer.getSenders !== 'function') return;
+  const senders = peer.getSenders() || [];
+  for (const sender of senders) {
+    if (!sender?.track || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
+      continue;
+    }
+    try {
+      const params = sender.getParameters() || {};
+      if (!Array.isArray(params.encodings) || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      if (sender.track.kind === 'video') {
+        params.encodings[0].maxBitrate = useLowData ? 140000 : 950000;
+        params.encodings[0].maxFramerate = useLowData ? 15 : 30;
+        params.encodings[0].scaleResolutionDownBy = useLowData ? 2.0 : 1.0;
+      } else if (sender.track.kind === 'audio') {
+        params.encodings[0].maxBitrate = useLowData ? 28000 : 48000;
+        params.encodings[0].priority = 'high';
+        params.encodings[0].networkPriority = 'high';
+      }
+      await sender.setParameters(params);
+    } catch (_) {
+      // Some browsers restrict changing certain RTP encoding fields; safe to ignore
+    }
+  }
+}
+
 let cachedIceServersPromise = null;
 let cachedIceServersTimestamp = 0;
 
@@ -316,6 +361,7 @@ export function useWebRTCCall({
 }) {
   const { t } = useLanguage();
   const peerRef = useRef(null);
+  const dataChannelRef = useRef(null);
   const meteredPeerRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
@@ -327,6 +373,10 @@ export function useWebRTCCall({
   const timeoutRef = useRef(null);
   const iceRestartTimerRef = useRef(null);
   const iceRestartAnswerTimeoutRef = useRef(null);
+  const disconnectGraceTimerRef = useRef(null);
+  const reconnectAttemptsRef = useRef(0);
+  const weakPacketStreakRef = useRef(0);
+  const prevStatsSnapshotRef = useRef({ packetsLost: 0, packetsReceived: 0 });
   const iceRestartInProgressRef = useRef(false);
   const lastIceRestartAtRef = useRef(0);
   const lastIceRestartRequestAtRef = useRef(0);
@@ -355,10 +405,25 @@ export function useWebRTCCall({
   const [isMutedVideo, setIsMutedVideo] = useState(false);
   const [isRemoteVideoMuted, setIsRemoteVideoMuted] = useState(false);
   const [facingMode, setFacingMode] = useState('user');
+  const [lowDataMode, setLowDataMode] = useState(() => detectInitialLowDataMode());
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const [autoVoiceProtected, setAutoVoiceProtected] = useState(false);
+  const [remoteCaption, setRemoteCaption] = useState(null);
+  const [networkStats, setNetworkStats] = useState({
+    quality: 'good', // 'excellent' | 'good' | 'weak' | 'reconnecting'
+    rttMs: null,
+    packetLossPct: 0,
+    transportMode: 'auto', // 'p2p' | 'relay' | 'auto'
+  });
 
   const callStateRef = useRef(callState);
   const callTypeRef = useRef(callType);
   const sendSignalRef = useRef(sendSignal);
+  const lowDataModeRef = useRef(lowDataMode);
+
+  useEffect(() => {
+    lowDataModeRef.current = lowDataMode;
+  }, [lowDataMode]);
 
   useEffect(() => {
     callStateRef.current = callState;
@@ -391,6 +456,8 @@ export function useWebRTCCall({
     if (String(prevConvIdRef.current) !== String(conversationId)) {
       prevConvIdRef.current = conversationId;
       stopCallSounds();
+      try { dataChannelRef.current?.close?.(); } catch (_) {}
+      dataChannelRef.current = null;
       try { meteredPeerRef.current?.close?.(); } catch (_) {}
       meteredPeerRef.current = null;
       peerRef.current?.close();
@@ -401,6 +468,9 @@ export function useWebRTCCall({
       setLocalStream(null);
       setRemoteStream(null);
       setError('');
+      setConnectionFailed(false);
+      setAutoVoiceProtected(false);
+      setRemoteCaption(null);
       callStateRef.current = 'idle';
       setCallState('idle');
       callTypeRef.current = null;
@@ -433,6 +503,12 @@ export function useWebRTCCall({
       window.clearTimeout(iceRestartAnswerTimeoutRef.current);
       iceRestartAnswerTimeoutRef.current = null;
     }
+    if (disconnectGraceTimerRef.current) {
+      window.clearTimeout(disconnectGraceTimerRef.current);
+      disconnectGraceTimerRef.current = null;
+    }
+    reconnectAttemptsRef.current = 0;
+    weakPacketStreakRef.current = 0;
     iceRestartInProgressRef.current = false;
     if (notify && activeCallId) {
       sendSignalRef.current?.({
@@ -444,6 +520,8 @@ export function useWebRTCCall({
       });
       callSounds.playEndedSound();
     }
+    try { dataChannelRef.current?.close?.(); } catch (_) {}
+    dataChannelRef.current = null;
     try { meteredPeerRef.current?.close?.(); } catch (_) {}
     meteredPeerRef.current = null;
     peerRef.current?.close();
@@ -461,6 +539,10 @@ export function useWebRTCCall({
     setIsMutedAudio(false);
     setIsMutedVideo(false);
     setIsRemoteVideoMuted(false);
+    setConnectionFailed(false);
+    setAutoVoiceProtected(false);
+    setRemoteCaption(null);
+    setNetworkStats({ quality: 'good', rttMs: null, packetLossPct: 0, transportMode: 'auto' });
     pendingOfferRef.current = null;
     pendingIceCandidatesRef.current = [];
     seenCandidatesRef.current.clear();
@@ -589,14 +671,15 @@ export function useWebRTCCall({
     };
 
     if (type === 'video') {
+      const lowData = lowDataModeRef.current;
       try {
         return await navigator.mediaDevices.getUserMedia({
           audio: audioConstraints,
           video: {
             facingMode: { ideal: facingMode },
-            width: { ideal: 1280, max: 1920 },
-            height: { ideal: 720, max: 1080 },
-            frameRate: { ideal: 30, max: 30 },
+            width: lowData ? { ideal: 480, max: 640 } : { ideal: 1280, max: 1920 },
+            height: lowData ? { ideal: 360, max: 480 } : { ideal: 720, max: 1080 },
+            frameRate: lowData ? { ideal: 15, max: 20 } : { ideal: 30, max: 30 },
           },
         });
       } catch (err) {
@@ -864,6 +947,7 @@ export function useWebRTCCall({
       log('ICE connection state changed to', state);
       if (state === 'connected' || state === 'completed') {
         iceRestartInProgressRef.current = false;
+        reconnectAttemptsRef.current = 0;
         if (iceRestartAnswerTimeoutRef.current) {
           window.clearTimeout(iceRestartAnswerTimeoutRef.current);
           iceRestartAnswerTimeoutRef.current = null;
@@ -872,15 +956,25 @@ export function useWebRTCCall({
           window.clearTimeout(iceRestartTimerRef.current);
           iceRestartTimerRef.current = null;
         }
+        if (disconnectGraceTimerRef.current) {
+          window.clearTimeout(disconnectGraceTimerRef.current);
+          disconnectGraceTimerRef.current = null;
+        }
         if (timeoutRef.current) {
           window.clearTimeout(timeoutRef.current);
           timeoutRef.current = null;
         }
+        setConnectionFailed(false);
         setError('');
+        setNetworkStats((prev) => ({
+          ...prev,
+          quality: prev.quality === 'reconnecting' ? 'good' : prev.quality,
+        }));
         callStateRef.current = 'connected';
         setCallState('connected');
         setIsRinging(false);
         stopCallSounds();
+        applyPeerEncodingProfile(peer, lowDataModeRef.current);
         // Re-emit remoteStream once ICE completes so any paused/pending video element starts playback immediately
         if (remoteStreamRef.current) {
           setRemoteStream(new MediaStream(remoteStreamRef.current.getTracks()));
@@ -895,21 +989,49 @@ export function useWebRTCCall({
             }
           }, 5000);
         }
-      } else if (state === 'disconnected') {
-        log('ICE disconnected, scheduling ICE restart check');
-        if (iceRestartTimerRef.current) {
-          window.clearTimeout(iceRestartTimerRef.current);
-        }
-        iceRestartTimerRef.current = window.setTimeout(() => {
-          iceRestartTimerRef.current = null;
-          if (peerRef.current && (peerRef.current.iceConnectionState === 'disconnected' || peerRef.current.iceConnectionState === 'failed')) {
-            requestIceRestart(true);
+      } else if (state === 'disconnected' || state === 'failed') {
+        // Low-Internet resilience: NEVER disconnect immediately on unstable international networks.
+        // Keep the call open for up to 45s while performing progressive TURN relay ICE restarts.
+        setNetworkStats((prev) => ({ ...prev, quality: 'reconnecting' }));
+        setError(
+          state === 'failed'
+            ? 'Weak internet — reconnecting via TURN relay...'
+            : 'Unstable connection — holding call & reconnecting...'
+        );
+
+        const scheduleProgressiveRetry = (delayMs) => {
+          if (iceRestartTimerRef.current) {
+            window.clearTimeout(iceRestartTimerRef.current);
           }
-        }, 3500);
-      } else if (state === 'failed') {
-        log('ICE failed, requesting TURN relay ICE restart');
-        setError('Reconnecting via TURN relay...');
-        requestIceRestart(true);
+          iceRestartTimerRef.current = window.setTimeout(() => {
+            iceRestartTimerRef.current = null;
+            if (
+              peerRef.current === peer &&
+              (peer.iceConnectionState === 'disconnected' || peer.iceConnectionState === 'failed')
+            ) {
+              reconnectAttemptsRef.current += 1;
+              requestIceRestart(true);
+              if (reconnectAttemptsRef.current < 4) {
+                scheduleProgressiveRetry(reconnectAttemptsRef.current * 6000);
+              }
+            }
+          }, delayMs);
+        };
+
+        scheduleProgressiveRetry(state === 'failed' ? 800 : 3200);
+
+        if (!disconnectGraceTimerRef.current) {
+          disconnectGraceTimerRef.current = window.setTimeout(() => {
+            disconnectGraceTimerRef.current = null;
+            if (
+              peerRef.current === peer &&
+              (peer.iceConnectionState === 'disconnected' || peer.iceConnectionState === 'failed')
+            ) {
+              setConnectionFailed(true);
+              setError('Connection lost due to weak internet. Tap Retry to reconnect.');
+            }
+          }, 45000);
+        }
       }
     };
 
@@ -927,6 +1049,33 @@ export function useWebRTCCall({
         log('Peer connection failed, requesting TURN relay ICE restart');
         setError('Reconnecting via TURN relay...');
         requestIceRestart(true);
+      }
+    };
+
+    const bindDataChannel = (channel) => {
+      if (!channel) return;
+      dataChannelRef.current = channel;
+      channel.onmessage = (ev) => {
+        try {
+          const payload = JSON.parse(ev.data);
+          if (payload?.type === 'caption' && payload.text) {
+            setRemoteCaption({
+              text: payload.text,
+              lang: payload.lang || 'auto',
+              isFinal: payload.isFinal !== false,
+              timestamp: Date.now(),
+            });
+          } else if (payload?.type === 'low-data-notice') {
+            log('Remote peer enabled low-internet mode');
+          }
+        } catch (_) {}
+      };
+    };
+
+    peer.ondatachannel = (event) => {
+      if (event?.channel) {
+        log('RTCDataChannel received from remote peer:', event.channel.label);
+        bindDataChannel(event.channel);
       }
     };
 
@@ -959,7 +1108,7 @@ export function useWebRTCCall({
       });
     }
 
-    // Caller ensures a bidirectional video transceiver exists so audio calls can seamlessly upgrade to video
+    // Caller creates bidirectional video transceiver + RTCDataChannel (for instant P2P live subtitles & control)
     if (!remoteOffer) {
       const hasVideoSender = peer.getSenders?.().some((s) => s.track?.kind === 'video');
       if (!hasVideoSender && typeof peer.addTransceiver === 'function') {
@@ -969,7 +1118,17 @@ export function useWebRTCCall({
           log('Transceiver add error:', tErr);
         }
       }
+      if (typeof peer.createDataChannel === 'function') {
+        try {
+          const dc = peer.createDataChannel('gio-call-data', { ordered: true });
+          bindDataChannel(dc);
+        } catch (dcErr) {
+          log('RTCDataChannel creation skipped:', dcErr);
+        }
+      }
     }
+
+    applyPeerEncodingProfile(peer, lowDataModeRef.current);
 
     peerRef.current = peer;
     localStreamRef.current = stream;
@@ -1410,6 +1569,9 @@ export function useWebRTCCall({
       track.enabled = nextEnabled;
     });
     setIsMutedVideo(!nextEnabled);
+    if (nextEnabled) {
+      setAutoVoiceProtected(false);
+    }
     log('Video mute toggle, now muted:', !nextEnabled);
 
     sendSignalRef.current?.({
@@ -1638,6 +1800,16 @@ export function useWebRTCCall({
           }
           log('Received ICE candidate from remote');
         }
+      } else if (signal.callType === 'call-caption') {
+        if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
+        if (signal.text) {
+          setRemoteCaption({
+            text: signal.text,
+            lang: signal.lang || 'auto',
+            isFinal: signal.isFinal !== false,
+            timestamp: Date.now(),
+          });
+        }
       } else if (signal.callType === 'media-toggle') {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         log('Received media-toggle signal:', signal);
@@ -1801,8 +1973,175 @@ export function useWebRTCCall({
     };
   }, [stopCallSounds]);
 
+  const toggleLowDataMode = useCallback(() => {
+    setLowDataMode((prev) => {
+      const next = !prev;
+      lowDataModeRef.current = next;
+      try {
+        localStorage.setItem('gio_low_data_mode', String(next));
+      } catch (_) {}
+      if (peerRef.current) {
+        applyPeerEncodingProfile(peerRef.current, next);
+      }
+      if (dataChannelRef.current?.readyState === 'open') {
+        try {
+          dataChannelRef.current.send(JSON.stringify({ type: 'low-data-notice', enabled: next }));
+        } catch (_) {}
+      }
+      return next;
+    });
+  }, []);
+
+  const retryReconnect = useCallback(() => {
+    setConnectionFailed(false);
+    reconnectAttemptsRef.current = 0;
+    setError('Reconnecting call via TURN relay...');
+    requestIceRestart(true);
+  }, [requestIceRestart]);
+
+  const sendLiveCaption = useCallback((text, lang = 'en', isFinal = true) => {
+    const clean = typeof text === 'string' ? text.trim() : '';
+    if (!clean || !callIdRef.current) return;
+    if (dataChannelRef.current?.readyState === 'open') {
+      try {
+        dataChannelRef.current.send(
+          JSON.stringify({ type: 'caption', text: clean, lang, isFinal })
+        );
+        return;
+      } catch (_) {}
+    }
+    sendSignalRef.current?.({
+      callType: 'call-caption',
+      callId: callIdRef.current,
+      text: clean,
+      lang,
+      isFinal,
+    });
+  }, []);
+
+  // Real-time WebRTC Connection Quality Monitor & Adaptive Low-Internet Video Scaling
+  useEffect(() => {
+    if (callState !== 'connected' || !peerRef.current || typeof peerRef.current.getStats !== 'function') {
+      prevStatsSnapshotRef.current = { packetsLost: 0, packetsReceived: 0 };
+      weakPacketStreakRef.current = 0;
+      return undefined;
+    }
+
+    let cancelled = false;
+    const sampleStats = async () => {
+      const peer = peerRef.current;
+      if (cancelled || !peer) return;
+      if (peer.iceConnectionState === 'disconnected' || peer.iceConnectionState === 'failed') {
+        setNetworkStats((prev) => ({ ...prev, quality: 'reconnecting' }));
+        return;
+      }
+
+      try {
+        const stats = await peer.getStats();
+        let rttMs = null;
+        let activeLocalCandidateId = null;
+        let activeRemoteCandidateId = null;
+        let totalLost = 0;
+        let totalReceived = 0;
+        const candidateTypes = new Map();
+
+        stats.forEach((report) => {
+          if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+            candidateTypes.set(report.id, report.candidateType);
+          } else if (report.type === 'candidate-pair' && (report.selected || report.state === 'succeeded')) {
+            if (typeof report.currentRoundTripTime === 'number') {
+              rttMs = Math.round(report.currentRoundTripTime * 1000);
+            }
+            activeLocalCandidateId = report.localCandidateId;
+            activeRemoteCandidateId = report.remoteCandidateId;
+          } else if (report.type === 'inbound-rtp' && !report.isRemote) {
+            totalLost += Number(report.packetsLost || 0);
+            totalReceived += Number(report.packetsReceived || 0);
+          }
+        });
+
+        const prevSnap = prevStatsSnapshotRef.current;
+        const deltaLost = Math.max(0, totalLost - prevSnap.packetsLost);
+        const deltaRecv = Math.max(0, totalReceived - prevSnap.packetsReceived);
+        prevStatsSnapshotRef.current = { packetsLost: totalLost, packetsReceived: totalReceived };
+
+        const totalDelta = deltaLost + deltaRecv;
+        const packetLossPct = totalDelta > 10 ? Math.round((deltaLost / totalDelta) * 100) : 0;
+
+        const localType = candidateTypes.get(activeLocalCandidateId);
+        const remoteType = candidateTypes.get(activeRemoteCandidateId);
+        const transportMode =
+          localType === 'relay' || remoteType === 'relay'
+            ? 'relay'
+            : localType || remoteType
+            ? 'p2p'
+            : 'auto';
+
+        let quality = 'excellent';
+        if ((rttMs !== null && rttMs >= 420) || packetLossPct >= 7) {
+          quality = 'weak';
+        } else if ((rttMs !== null && rttMs >= 200) || packetLossPct >= 2) {
+          quality = 'good';
+        }
+
+        if (!cancelled) {
+          setNetworkStats({ quality, rttMs, packetLossPct, transportMode });
+        }
+
+        // Automatically throttle video bitrate when connection is weak; restore when strong (unless Low-Data Mode is locked on)
+        if (quality === 'weak' || lowDataModeRef.current) {
+          applyPeerEncodingProfile(peer, true);
+        } else {
+          applyPeerEncodingProfile(peer, false);
+        }
+
+        // Severe packet-loss protection: prioritize continuous voice over freezing video
+        if (packetLossPct >= 18 || (rttMs !== null && rttMs >= 850)) {
+          weakPacketStreakRef.current += 1;
+          const vTracks = localStreamRef.current?.getVideoTracks?.() || [];
+          const hasLiveLocalVideo = vTracks.some((tr) => tr.enabled && tr.readyState === 'live');
+          if (weakPacketStreakRef.current >= 3 && hasLiveLocalVideo) {
+            vTracks.forEach((tr) => {
+              tr.enabled = false;
+            });
+            setIsMutedVideo(true);
+            setAutoVoiceProtected(true);
+            sendSignalRef.current?.({
+              callType: 'media-toggle',
+              callId: callIdRef.current,
+              mediaType: 'voice',
+              videoEnabled: false,
+            });
+          }
+        } else {
+          weakPacketStreakRef.current = 0;
+        }
+      } catch (_) {}
+    };
+
+    const intervalId = window.setInterval(sampleStats, 2500);
+    sampleStats();
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [callState]);
+
+  const callStatus = connectionFailed
+    ? 'failed'
+    : callState === 'connected' && networkStats.quality === 'reconnecting'
+    ? 'reconnecting'
+    : callState === 'connected'
+    ? 'connected'
+    : callState === 'connecting'
+    ? 'connecting'
+    : callState === 'calling' || callState === 'incoming'
+    ? 'ringing'
+    : 'idle';
+
   return {
     callState,
+    callStatus,
     callType,
     isRinging,
     localStream,
@@ -1811,12 +2150,20 @@ export function useWebRTCCall({
     isMutedAudio,
     isMutedVideo,
     isRemoteVideoMuted,
+    lowDataMode,
+    networkStats,
+    connectionFailed,
+    autoVoiceProtected,
+    remoteCaption,
     startCall,
     acceptCall: () => acceptCall(),
     endCall: () => closePeer(true),
     rejectCall: () => closePeer(true),
     toggleMuteAudio,
     toggleMuteVideo,
+    toggleLowDataMode,
+    retryReconnect,
+    sendLiveCaption,
     switchCamera,
     facingMode,
   };

@@ -125,7 +125,12 @@ export function useIncomingCallNotifications(userId, onMessage) {
               return;
             }
 
-            if (signal.callType === 'media-toggle' || signal.callType === 'call-ice-restart-request' || signal.callType === 'call-received') {
+            if (
+              signal.callType === 'media-toggle' ||
+              signal.callType === 'call-ice-restart-request' ||
+              signal.callType === 'call-received' ||
+              signal.callType === 'call-caption'
+            ) {
               bufferAndBroadcastCallSignal({ ...signal, conversationId: conversation.conversationId });
               return;
             }

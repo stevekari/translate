@@ -6,6 +6,7 @@ import FriendCard from "../components/FriendCard";
 import UserProfileModal from "../components/UserProfileModal";
 import FriendContextMenu from "../components/FriendContextMenu";
 import WhatsAppDeleteModal from "../components/WhatsAppDeleteModal";
+import FamilyHubModal from "../components/FamilyHubModal";
 import { isFriendDeleted, markFriendAsDeleted, unmarkFriendDeleted } from "../utils/deletedFriends";
 import { getMessagePreview, parseMessageContent } from "../utils/messageContent";
 import { resolveAvatarUrl, handleAvatarError } from "../utils/avatarUrl";
@@ -27,6 +28,7 @@ export default function FriendsList() {
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [selectedProfileUser, setSelectedProfileUser] = useState(null);
+  const [showFamilyHub, setShowFamilyHub] = useState(false);
   const [friendTab, setFriendTab] = useState('chats'); // 'chats', 'all', 'requests', 'sent'
   const [requestFeedback, setRequestFeedback] = useState({});
   const navigate = useNavigate();
@@ -341,12 +343,18 @@ export default function FriendsList() {
 
   const showSearchPopup = searchFocused && trimmedSearch.length >= 3;
 
-  const handleStartCall = async (friend, type) => {
+  const handleStartCall = async (friend, type, existingConversationId = null) => {
     unmarkFriendDeleted(friend.id || friend.userId, friend.username);
+    if (existingConversationId) {
+      navigate(`/chat/${existingConversationId}`, {
+        state: { friend, startCallType: type, startCallOnMount: type }
+      });
+      return;
+    }
     try {
-      const { conversationId } = await startConversation(friend.id);
+      const { conversationId } = await startConversation(friend.id || friend.userId);
       navigate(`/chat/${conversationId}`, {
-        state: { friend, startCallOnMount: type }
+        state: { friend, startCallType: type, startCallOnMount: type }
       });
     } catch (e) {
       console.error(e);
@@ -367,12 +375,23 @@ export default function FriendsList() {
               </span>
             )}
           </h2>
-          {mutualFriendsConversations.length > 0 && (
-            <span className="messenger-online-pill" title="Friends currently active">
-              <span className="messenger-online-pill-dot" />
-              <span>{onlineFriendsCount > 0 ? `${onlineFriendsCount} active` : `${mutualFriendsConversations.length} friends`}</span>
-            </span>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              className="family-hub-launch-pill"
+              onClick={() => setShowFamilyHub(true)}
+              title="Open Family Connection Hub (Groups, One-Touch Calls, Birthdays & Announcements)"
+            >
+              <i className="fa-solid fa-people-roof" />
+              <span>Family</span>
+            </button>
+            {mutualFriendsConversations.length > 0 && (
+              <span className="messenger-online-pill" title="Friends currently active">
+                <span className="messenger-online-pill-dot" />
+                <span>{onlineFriendsCount > 0 ? `${onlineFriendsCount} active` : `${mutualFriendsConversations.length} friends`}</span>
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="friends-search">
@@ -860,6 +879,20 @@ export default function FriendsList() {
         isDeleting={isDeleting}
         onClose={() => !isDeleting && setDeleteModalTarget(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <FamilyHubModal
+        isOpen={showFamilyHub}
+        onClose={() => setShowFamilyHub(false)}
+        conversations={conversations}
+        onStartCall={(friend, type, cId) => handleStartCall(friend, type, cId)}
+        onOpenChat={(friend, cId) => {
+          if (cId) {
+            navigate(`/chat/${cId}`, { state: { friend } });
+          } else {
+            openChat(friend);
+          }
+        }}
       />
     </div>
   );

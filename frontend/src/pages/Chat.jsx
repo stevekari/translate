@@ -32,6 +32,7 @@ import QRRoomModal from '../components/QRRoomModal';
 import PronunciationModal from '../components/PronunciationModal';
 import FamilyDictionaryModal from '../components/FamilyDictionaryModal';
 import FamilyProfileModal from '../components/FamilyProfileModal';
+import FamilyHubModal from '../components/FamilyHubModal';
 import VoiceTranslateModal from '../components/VoiceTranslateModal';
 import AiAssistantModal from '../components/AiAssistantModal';
 import { getFriendFamilyProfile } from '../utils/familyProfiles';
@@ -92,6 +93,7 @@ export default function Chat({ currentUserId, currentUser }) {
   const [pronunciationTarget, setPronunciationTarget] = useState(null);
   const [showFamilyDictModal, setShowFamilyDictModal] = useState(false);
   const [showFamilyProfileModal, setShowFamilyProfileModal] = useState(false);
+  const [showFamilyHubModal, setShowFamilyHubModal] = useState(false);
   const [fadingMode, setFadingMode] = useState(() => getFadingModeConfig().enabled);
   const [showVoiceTranslateModal, setShowVoiceTranslateModal] = useState(false);
   const [showMessengerToolsModal, setShowMessengerToolsModal] = useState(false);
@@ -623,8 +625,12 @@ export default function Chat({ currentUserId, currentUser }) {
     }
   }, [selectedFriend]);
 
-  const autoStartCallType = location.state?.startCallType;
+  const autoStartCallType = location.state?.startCallType || location.state?.startCallOnMount;
   const hasAutoStartedRef = useRef(false);
+
+  useEffect(() => {
+    hasAutoStartedRef.current = false;
+  }, [conversationId]);
 
   useEffect(() => {
     if (autoStartCallType && call.callState === 'idle' && !hasAutoStartedRef.current) {
@@ -1320,6 +1326,7 @@ export default function Chat({ currentUserId, currentUser }) {
 
         <CallPanel
           callState={call.callState}
+          callStatus={call.callStatus}
           callType={call.callType}
           isRinging={call.isRinging}
           localStream={call.localStream}
@@ -1331,8 +1338,16 @@ export default function Chat({ currentUserId, currentUser }) {
           isMutedVideo={call.isMutedVideo}
           isRemoteVideoMuted={call.isRemoteVideoMuted}
           facingMode={call.facingMode}
+          lowDataMode={call.lowDataMode}
+          networkStats={call.networkStats}
+          connectionFailed={call.connectionFailed}
+          autoVoiceProtected={call.autoVoiceProtected}
+          remoteCaption={call.remoteCaption}
           toggleMuteAudio={call.toggleMuteAudio}
           toggleMuteVideo={call.toggleMuteVideo}
+          toggleLowDataMode={call.toggleLowDataMode}
+          retryReconnect={call.retryReconnect}
+          sendLiveCaption={call.sendLiveCaption}
           switchCamera={call.switchCamera}
           onAccept={call.acceptCall}
           onEnd={call.callState === 'incoming' ? call.rejectCall : call.endCall}
@@ -1499,6 +1514,28 @@ export default function Chat({ currentUserId, currentUser }) {
           onSaved={(saved) => setFamilyProfile(saved)}
         />
       )}
+
+      <FamilyHubModal
+        isOpen={showFamilyHubModal}
+        onClose={() => setShowFamilyHubModal(false)}
+        conversations={conversations}
+        onStartCall={(targetFriend, type, existingConvId) => {
+          if (existingConvId && String(existingConvId) === String(conversationId)) {
+            call.startCall(type);
+          } else if (existingConvId) {
+            navigate(`/chat/${existingConvId}`, { state: { friend: targetFriend, startCallType: type } });
+          } else if (targetFriend?.id || targetFriend?.userId) {
+            startConversation(targetFriend.id || targetFriend.userId)
+              .then((c) => navigate(`/chat/${c.conversationId}`, { state: { friend: targetFriend, startCallType: type } }))
+              .catch(() => {});
+          }
+        }}
+        onOpenChat={(targetFriend, existingConvId) => {
+          if (existingConvId) {
+            navigate(`/chat/${existingConvId}`, { state: { friend: targetFriend } });
+          }
+        }}
+      />
 
       {blockConfirmTarget && (
         <div className="unique-modal-backdrop" onClick={() => setBlockConfirmTarget(null)}>
@@ -1693,25 +1730,45 @@ export default function Chat({ currentUserId, currentUser }) {
                     <i className="fa-solid fa-chevron-right arrow"></i>
                   </button>
 
-                  {familyProfile && (
-                    <button
-                      type="button"
-                      className="fb-tools-item"
-                      onClick={() => {
-                        setShowMessengerToolsModal(false);
-                        setShowFamilyProfileModal(true);
-                      }}
-                    >
-                      <div className="fb-tools-item-icon family-icon">
-                        <i className={familyProfile.roleIcon || 'fa-solid fa-people-roof'} />
-                      </div>
-                      <div className="fb-tools-item-text">
-                        <strong>Family Role & Formality</strong>
-                        <span>{familyProfile.roleLabel} • {familyProfile.formalityTone || 'Standard'}</span>
-                      </div>
-                      <i className="fa-solid fa-chevron-right arrow"></i>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="fb-tools-item"
+                    onClick={() => {
+                      setShowMessengerToolsModal(false);
+                      setShowFamilyHubModal(true);
+                    }}
+                  >
+                    <div className="fb-tools-item-icon family-icon">
+                      <i className="fa-solid fa-people-roof" />
+                    </div>
+                    <div className="fb-tools-item-text">
+                      <strong>Family Connection Hub</strong>
+                      <span>Family groups, 1-touch calls, birthdays &amp; announcements</span>
+                    </div>
+                    <i className="fa-solid fa-chevron-right arrow"></i>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="fb-tools-item"
+                    onClick={() => {
+                      setShowMessengerToolsModal(false);
+                      setShowFamilyProfileModal(true);
+                    }}
+                  >
+                    <div className="fb-tools-item-icon family-icon">
+                      <i className={familyProfile?.roleIcon || 'fa-solid fa-cake-candles'} />
+                    </div>
+                    <div className="fb-tools-item-text">
+                      <strong>Family Role &amp; Birthday Reminder</strong>
+                      <span>
+                        {familyProfile
+                          ? `${familyProfile.roleLabel} • ${familyProfile.formalityTone || 'Standard'}`
+                          : 'Set parent/sibling role, group & birthday'}
+                      </span>
+                    </div>
+                    <i className="fa-solid fa-chevron-right arrow"></i>
+                  </button>
 
                   <button
                     type="button"

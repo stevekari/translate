@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { resolveAvatarUrl, handleAvatarError, getInitials } from '../utils/avatarUrl';
+import { quickTranslate } from '../api/conversationApi';
+import { createSpeechRecognizer, speakText } from '../utils/speechUtils';
+
+const SUBTITLE_LANGUAGES = [
+  { code: 'en', label: 'EN', name: 'English', flag: '🇬🇧' },
+  { code: 'es', label: 'ES', name: 'Español', flag: '🇪🇸' },
+  { code: 'tw', label: 'TWI', name: 'Twi', flag: '🇬🇭' },
+];
 
 export default function CallPanel({
   callState,
+  callStatus = 'idle',
   callType,
   isRinging,
   localStream,
@@ -15,13 +24,21 @@ export default function CallPanel({
   isMutedVideo = false,
   isRemoteVideoMuted = false,
   facingMode = 'user',
+  lowDataMode = false,
+  networkStats = { quality: 'good', rttMs: null, packetLossPct: 0, transportMode: 'auto' },
+  connectionFailed = false,
+  autoVoiceProtected = false,
+  remoteCaption = null,
   toggleMuteAudio,
   toggleMuteVideo,
+  toggleLowDataMode,
+  retryReconnect,
+  sendLiveCaption,
   switchCamera,
   onAccept,
   onEnd,
 }) {
-  const { t } = useLanguage();
+  const { t, language: appLang } = useLanguage();
   const [durationSec, setDurationSec] = useState(0);
   const [isSwapped, setIsSwapped] = useState(false);
   const [pipCorner, setPipCorner] = useState('top-right'); // 'top-right' | 'bottom-right' | 'top-left' | 'bottom-left'
@@ -30,10 +47,27 @@ export default function CallPanel({
   const [hasRemoteVideoFrame, setHasRemoteVideoFrame] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [isSpeakerphone, setIsSpeakerphone] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [subtitlesEnabled, setSubtitlesEnabled] = useState(false);
+  const [subtitleLang, setSubtitleLang] = useState(() => {
+    const pref = String(currentUser?.preferredLanguage || appLang || 'en').toLowerCase();
+    if (pref.startsWith('es')) return 'es';
+    if (pref.startsWith('tw') || pref.startsWith('ak')) return 'tw';
+    return 'en';
+  });
+  const [speakSubtitlesAloud, setSpeakSubtitlesAloud] = useState(false);
+  const [myLiveTranscript, setMyLiveTranscript] = useState('');
+  const [translatedSubtitle, setTranslatedSubtitle] = useState(null);
 
+  const overlayRef = useRef(null);
   const remoteAudioRef = useRef(null);
   const remoteAudioStreamRef = useRef(null);
   const lastAudioTrackKeyRef = useRef('');
+  const speakerAudioCtxRef = useRef(null);
+  const speakerGainNodeRef = useRef(null);
+  const speakerSourceStreamIdRef = useRef('');
+  const recognizerRef = useRef(null);
   const mainVideoRef = useRef(null);
   const pipVideoRef = useRef(null);
 
@@ -290,6 +324,221 @@ export default function CallPanel({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [incoming, onAccept, onEnd]);
 
+  // Fullscreen sync
+  useEffect(() => {
+    const onFsChange = () => {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      setIsFullscreen(Boolean(fsEl));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else if (overlayRef.current) {
+        if (overlayRef.current.requestFullscreen) await overlayRef.current.requestFullscreen();
+        else if (overlayRef.current.webkitRequestFullscreen) overlayRef.current.webkitRequestFullscreen();
+      }
+    } catch (_) {}
+  }, []);
+
+  // Parent-friendly Speakerphone: combines setSinkId speaker routing + WebAudio Gain boost (1.6x loud speaker vs 0.85x earpiece)
+  useEffect(() => {
+    if (callState === 'idle' || !remoteStream) {
+      if (speakerAudioCtxRef.current) {
+        try { speakerAudioCtxRef.current.close(); } catch (_) {}
+        speakerAudioCtxRef.current = null;
+        speakerGainNodeRef.current = null;
+        speakerSourceStreamIdRef.current = '';
+      }
+      return undefined;
+    }
+
+    const audioEl = remoteAudioRef.current;
+    if (audioEl) {
+      audioEl.volume = isSpeakerphone ? 1.0 : 0.72;
+      if (typeof audioEl.setSinkId === 'function' && navigator.mediaDevices?.enumerateDevices) {
+        navigator.mediaDevices.enumerateDevices()
+          .then((devices) => {
+            const outputs = devices.filter((d) => d.kind === 'audiooutput' && d.deviceId);
+            if (outputs.length > 1) {
+              const speakerOut = outputs.find((d) => /speaker|built-in|default/i.test(d.label)) || outputs[0];
+              const earOut = outputs.find((d) => /earpiece|headphone|headset|communications/i.test(d.label)) || outputs[0];
+              const targetSink = isSpeakerphone ? speakerOut?.deviceId : earOut?.deviceId;
+              if (targetSink) {
+                audioEl.setSinkId(targetSink).catch(() => {});
+              }
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
+    // Optional clean WebAudio speakerphone boost when Speakerphone is ON
+    const audioTracks = remoteStream.getAudioTracks().filter((tr) => tr.readyState === 'live');
+    if (isSpeakerphone && audioTracks.length > 0 && typeof window !== 'undefined') {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const trackKey = audioTracks.map((tr) => tr.id).join('|');
+      if (AudioCtx && speakerSourceStreamIdRef.current !== trackKey) {
+        try {
+          if (speakerAudioCtxRef.current) {
+            speakerAudioCtxRef.current.close().catch(() => {});
+          }
+          const ctx = new AudioCtx();
+          const src = ctx.createMediaStreamSource(new MediaStream(audioTracks));
+          const gain = ctx.createGain();
+          gain.gain.value = 0.55; // Additive warmth/boost on top of native <audio> without clipping
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          if (ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+          }
+          speakerAudioCtxRef.current = ctx;
+          speakerGainNodeRef.current = gain;
+          speakerSourceStreamIdRef.current = trackKey;
+        } catch (_) {}
+      } else if (speakerGainNodeRef.current) {
+        speakerGainNodeRef.current.gain.value = 0.55;
+      }
+    } else if (speakerGainNodeRef.current) {
+      speakerGainNodeRef.current.gain.value = 0;
+    }
+
+    return undefined;
+  }, [callState, remoteStream, isSpeakerphone]);
+
+  useEffect(() => {
+    return () => {
+      if (speakerAudioCtxRef.current) {
+        try { speakerAudioCtxRef.current.close(); } catch (_) {}
+        speakerAudioCtxRef.current = null;
+      }
+    };
+  }, []);
+
+  // Live speech recognition when Subtitles (CC) are enabled -> streams captions over RTCDataChannel
+  useEffect(() => {
+    if (!connected || !subtitlesEnabled || isMutedAudio || !sendLiveCaption) {
+      if (recognizerRef.current) {
+        try { recognizerRef.current.onend = null; recognizerRef.current.stop(); } catch (_) {}
+        recognizerRef.current = null;
+      }
+      setMyLiveTranscript('');
+      return undefined;
+    }
+
+    let active = true;
+    const mySpokenLang = String(currentUser?.preferredLanguage || appLang || 'en').toLowerCase();
+
+    const startCycle = () => {
+      if (!active) return;
+      const rec = createSpeechRecognizer(mySpokenLang);
+      if (!rec) return;
+      recognizerRef.current = rec;
+
+      rec.onresult = (event) => {
+        let interim = '';
+        let finalChunk = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const piece = event.results[i][0]?.transcript || '';
+          if (event.results[i].isFinal) finalChunk += piece;
+          else interim += piece;
+        }
+        const live = (finalChunk || interim).trim();
+        if (live) {
+          setMyLiveTranscript(live);
+          sendLiveCaption(live, mySpokenLang, Boolean(finalChunk));
+        }
+      };
+
+      rec.onerror = () => {};
+      rec.onend = () => {
+        if (active) {
+          window.setTimeout(startCycle, 220);
+        }
+      };
+
+      try {
+        rec.start();
+      } catch (_) {}
+    };
+
+    startCycle();
+    return () => {
+      active = false;
+      if (recognizerRef.current) {
+        try { recognizerRef.current.onend = null; recognizerRef.current.stop(); } catch (_) {}
+        recognizerRef.current = null;
+      }
+    };
+  }, [connected, subtitlesEnabled, isMutedAudio, sendLiveCaption, currentUser?.preferredLanguage, appLang]);
+
+  // Auto-translate incoming remoteCaption into chosen language (English / Spanish / Twi)
+  useEffect(() => {
+    if (!remoteCaption?.text) {
+      setTranslatedSubtitle(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const rawText = remoteCaption.text.trim();
+    const srcLang = remoteCaption.lang || 'auto';
+
+    // Automatically show caption tray when remote speaker sends captions
+    if (!subtitlesEnabled) {
+      setSubtitlesEnabled(true);
+    }
+
+    if (srcLang !== 'auto' && srcLang.toLowerCase() === subtitleLang.toLowerCase()) {
+      setTranslatedSubtitle({
+        translatedText: rawText,
+        originalText: rawText,
+        targetLang: subtitleLang,
+      });
+      return undefined;
+    }
+
+    quickTranslate(rawText, subtitleLang, srcLang)
+      .then((res) => {
+        if (cancelled) return;
+        const translated = res?.translatedText?.trim() || rawText;
+        setTranslatedSubtitle({
+          translatedText: translated,
+          originalText: rawText,
+          targetLang: subtitleLang,
+        });
+        if (speakSubtitlesAloud && remoteCaption.isFinal && translated) {
+          speakText(translated, subtitleLang);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTranslatedSubtitle({
+            translatedText: rawText,
+            originalText: rawText,
+            targetLang: subtitleLang,
+          });
+        }
+      });
+
+    const clearTimer = window.setTimeout(() => {
+      if (!cancelled) setTranslatedSubtitle(null);
+    }, 9000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(clearTimer);
+    };
+  }, [remoteCaption, subtitleLang, speakSubtitlesAloud]);
+
   if (callState === 'idle') return null;
 
   const friendAvatarSrc = resolveAvatarUrl(friend?.avatarUrl, friend?.username);
@@ -326,8 +575,26 @@ export default function CallPanel({
   const isMainLocalFront = isSwapped && facingMode === 'user';
   const isPipLocalFront = !isSwapped && facingMode === 'user';
 
+  const qualityLevel = connectionFailed
+    ? 'failed'
+    : networkStats?.quality || 'good';
+
+  const qualityLabel =
+    qualityLevel === 'failed'
+      ? 'Connection Failed'
+      : qualityLevel === 'reconnecting'
+      ? 'Reconnecting...'
+      : qualityLevel === 'weak'
+      ? 'Weak Signal'
+      : qualityLevel === 'excellent'
+      ? 'HD Signal'
+      : 'Good Signal';
+
   return (
-    <div className={`messenger-call-overlay wa-call ${showAnyVideo ? 'video-mode' : 'voice-mode'} state-${callState} ${controlsVisible ? '' : 'wa-controls-hidden'}`}>
+    <div
+      ref={overlayRef}
+      className={`messenger-call-overlay wa-call ${showAnyVideo ? 'video-mode' : 'voice-mode'} state-${callState} ${controlsVisible ? '' : 'wa-controls-hidden'}`}
+    >
       {/* Remote Audio Track */}
       <audio
         ref={attachRemoteAudio}
@@ -343,18 +610,59 @@ export default function CallPanel({
         style={friendAvatarSrc ? { backgroundImage: `url(${friendAvatarSrc})` } : undefined}
       />
 
-      {/* 2. Messenger Top Header: Call Type Badge, Peer Name, Status */}
+      {/* 2. Messenger Top Header: Call Type Badge, Peer Name, Status, Signal Quality & Quick Utilities */}
       <header className="messenger-call-top-bar">
         <div className="messenger-top-info">
-          <div className="messenger-call-badge">
-            <i className="fa-solid fa-lock" />
-            <span>End-to-end encrypted</span>
+          <div className="wa-call-top-badges-row">
+            <div className="messenger-call-badge">
+              <i className="fa-solid fa-lock" />
+              <span>End-to-end encrypted</span>
+            </div>
+
+            {/* Connection Quality & Transport Badge */}
+            {(connected || connecting || callStatus === 'reconnecting' || callStatus === 'failed') && (
+              <div
+                className={`wa-call-quality-pill quality-${qualityLevel}`}
+                title={
+                  networkStats?.rttMs != null
+                    ? `${qualityLabel} • ${networkStats.rttMs}ms${networkStats.transportMode === 'relay' ? ' • TURN Relay' : ''}`
+                    : qualityLabel
+                }
+              >
+                <span className="wa-signal-bars" aria-hidden="true">
+                  <i className="bar b1" />
+                  <i className="bar b2" />
+                  <i className="bar b3" />
+                </span>
+                <span>{qualityLabel}</span>
+                {lowDataMode && <span className="wa-lowdata-chip">Low Data</span>}
+              </div>
+            )}
+
+            {/* Full-Screen Toggle Button */}
+            <button
+              type="button"
+              className="wa-top-utility-btn"
+              onClick={toggleFullscreen}
+              title={isFullscreen ? 'Exit full screen' : 'Full-screen call'}
+              aria-label={isFullscreen ? 'Exit full screen' : 'Full-screen call'}
+            >
+              <i className={`fa-solid ${isFullscreen ? 'fa-compress' : 'fa-expand'}`} />
+            </button>
           </div>
 
           <h2 className="messenger-call-peer-name">{friendDisplayName}</h2>
 
           <span className="messenger-call-status-pill">
-            {connected ? (
+            {callStatus === 'failed' ? (
+              <span className="wa-status-failed">
+                <i className="fa-solid fa-triangle-exclamation" /> Call Disconnected
+              </span>
+            ) : callStatus === 'reconnecting' ? (
+              <span className="wa-status-reconnecting">
+                <i className="fa-solid fa-arrows-rotate fa-spin" /> Reconnecting... ({formatDuration(durationSec)})
+              </span>
+            ) : connected ? (
               <>
                 <span className="messenger-live-dot" />
                 <span>{formatDuration(durationSec)}</span>
@@ -363,10 +671,8 @@ export default function CallPanel({
               <span>{t(isRinging ? 'ringing' : 'calling')}...</span>
             ) : incoming ? (
               <span>{showAnyVideo ? 'Incoming Video Call...' : 'Incoming Audio Call...'}</span>
-            ) : connecting ? (
-              <span>Connecting...</span>
             ) : (
-              <span>Connecting call...</span>
+              <span>Connecting...</span>
             )}
           </span>
         </div>
@@ -490,7 +796,74 @@ export default function CallPanel({
         )}
       </div>
 
-      {error && <div className="messenger-call-error-toast">{error}</div>}
+      {autoVoiceProtected && connected && (
+        <div className="wa-voice-priority-banner">
+          <i className="fa-solid fa-shield-heart" />
+          <span>Weak internet: Camera paused automatically so your voice stays clear.</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="messenger-call-error-toast">
+          <span>{error}</span>
+          {(connectionFailed || callStatus === 'reconnecting') && retryReconnect && (
+            <button type="button" className="wa-retry-call-btn" onClick={retryReconnect}>
+              <i className="fa-solid fa-rotate-right" /> Retry Now
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Live Translated Subtitles Overlay (English / Español / Twi) */}
+      {subtitlesEnabled && connected && (
+        <div className="wa-live-subtitles-tray" onClick={(e) => e.stopPropagation()}>
+          <div className="wa-subtitles-toolbar">
+            <span className="wa-subtitles-title">
+              <i className="fa-solid fa-closed-captioning" /> Live Subtitles:
+            </span>
+            <div className="wa-subtitles-lang-pills">
+              {SUBTITLE_LANGUAGES.map((lang) => (
+                <button
+                  key={lang.code}
+                  type="button"
+                  className={`wa-sub-lang-btn ${subtitleLang === lang.code ? 'active' : ''}`}
+                  onClick={() => setSubtitleLang(lang.code)}
+                >
+                  <span>{lang.flag}</span>
+                  <span>{lang.label}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`wa-sub-lang-btn ${speakSubtitlesAloud ? 'active' : ''}`}
+                onClick={() => setSpeakSubtitlesAloud((prev) => !prev)}
+                title="Speak translated speech aloud"
+              >
+                <i className={`fa-solid ${speakSubtitlesAloud ? 'fa-volume-high' : 'fa-volume-xmark'}`} />
+              </button>
+            </div>
+          </div>
+
+          {translatedSubtitle?.translatedText ? (
+            <div className="wa-subtitle-line remote-line">
+              <strong>{friendDisplayName.split(' ')[0]}:</strong>{' '}
+              <span className="wa-subtitle-translated">{translatedSubtitle.translatedText}</span>
+              {translatedSubtitle.originalText &&
+                translatedSubtitle.originalText.toLowerCase() !== translatedSubtitle.translatedText.toLowerCase() && (
+                  <small className="wa-subtitle-original">({translatedSubtitle.originalText})</small>
+                )}
+            </div>
+          ) : myLiveTranscript ? (
+            <div className="wa-subtitle-line my-line">
+              <strong>You:</strong> <span>{myLiveTranscript}</span>
+            </div>
+          ) : (
+            <div className="wa-subtitle-placeholder">
+              Listening... Speak naturally for live {SUBTITLE_LANGUAGES.find((l) => l.code === subtitleLang)?.name || 'translated'} captions.
+            </div>
+          )}
+        </div>
+      )}
 
       {audioBlocked && (
         <button
@@ -532,6 +905,18 @@ export default function CallPanel({
           </div>
         ) : (
           <div className="messenger-active-controls">
+            {/* Speakerphone Button (Parent-friendly clear audio boost) */}
+            <button
+              type="button"
+              className={`messenger-ctrl-btn ${isSpeakerphone ? 'is-speaker-on' : ''}`}
+              onClick={() => setIsSpeakerphone((prev) => !prev)}
+              title={isSpeakerphone ? 'Speakerphone On (Tap for Earpiece)' : 'Turn Speakerphone On'}
+              aria-label="Toggle speakerphone"
+            >
+              <i className={`fa-solid ${isSpeakerphone ? 'fa-volume-high' : 'fa-volume-low'}`} />
+              <span className="btn-hint">{isSpeakerphone ? 'Speaker' : 'Earpiece'}</span>
+            </button>
+
             {/* Audio Mute Button */}
             {toggleMuteAudio && (
               <button
@@ -542,11 +927,11 @@ export default function CallPanel({
                 aria-label={isMutedAudio ? t('unmute') : t('mute')}
               >
                 <i className={`fa-solid ${isMutedAudio ? 'fa-microphone-slash' : 'fa-microphone'}`} />
-                <span className="btn-hint">{isMutedAudio ? 'Muted' : 'Mute'}</span>
+                <span className="btn-hint">{isMutedAudio ? 'Unmute' : 'Mute'}</span>
               </button>
             )}
 
-            {/* Video Camera Toggle (Available in BOTH audio & video calls, like Facebook Messenger) */}
+            {/* Video Camera Toggle (Available in BOTH audio & video calls) */}
             {toggleMuteVideo && (
               <button
                 type="button"
@@ -556,11 +941,11 @@ export default function CallPanel({
                 aria-label={hasLocalVideo && !isMutedVideo ? t('turnCameraOff') : t('turnCameraOn')}
               >
                 <i className={`fa-solid ${hasLocalVideo && !isMutedVideo ? 'fa-video' : 'fa-video-slash'}`} />
-                <span className="btn-hint">{hasLocalVideo && !isMutedVideo ? 'Cam Off' : 'Cam On'}</span>
+                <span className="btn-hint">{hasLocalVideo && !isMutedVideo ? 'Camera' : 'Cam Off'}</span>
               </button>
             )}
 
-            {/* Flip / Switch Camera Button (Front / Back switch with zero dark screen) */}
+            {/* Flip / Switch Camera Button (Front / Back switch) */}
             {switchCamera && hasLocalVideoTrack && (
               <button
                 type="button"
@@ -574,21 +959,35 @@ export default function CallPanel({
               </button>
             )}
 
-            {/* Swap View Button (Swaps PiP and Main video without reload) */}
-            {showAnyVideo && (
+            {/* Low-Internet Data Saver Mode */}
+            {toggleLowDataMode && (
               <button
                 type="button"
-                className="messenger-ctrl-btn btn-swap"
-                onClick={() => setIsSwapped((prev) => !prev)}
-                title="Swap video views"
-                aria-label="Swap video views"
+                className={`messenger-ctrl-btn ${lowDataMode ? 'is-lowdata-on' : ''}`}
+                onClick={toggleLowDataMode}
+                title={lowDataMode ? 'Low-Internet Mode ON (Audio priority & reduced video data)' : 'Enable Low-Internet Mode for weak networks'}
+                aria-label="Toggle low-internet mode"
               >
-                <i className="fa-solid fa-arrows-rotate" />
-                <span className="btn-hint">Swap</span>
+                <i className="fa-solid fa-gauge-simple" />
+                <span className="btn-hint">{lowDataMode ? 'Low Data' : 'HD Mode'}</span>
               </button>
             )}
 
-            {/* End Call Button (Big Red Messenger Hangup) */}
+            {/* Live Translated Subtitles (EN / ES / Twi) */}
+            {connected && (
+              <button
+                type="button"
+                className={`messenger-ctrl-btn ${subtitlesEnabled ? 'is-subtitles-on' : ''}`}
+                onClick={() => setSubtitlesEnabled((prev) => !prev)}
+                title="Live Translated Subtitles (English, Spanish, Twi)"
+                aria-label="Toggle live translated subtitles"
+              >
+                <i className="fa-solid fa-closed-captioning" />
+                <span className="btn-hint">Captions</span>
+              </button>
+            )}
+
+            {/* End Call Button (Big Red Hangup) */}
             <button
               type="button"
               className="messenger-ctrl-btn btn-hangup-call"

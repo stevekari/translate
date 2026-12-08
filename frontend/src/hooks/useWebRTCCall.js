@@ -304,6 +304,14 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     sendSignalRef.current = sendSignal;
   }, [sendSignal]);
 
+  const log = (...args) => {
+    if (DEBUG) console.log('[WebRTCCall]', ...args);
+  };
+
+  const stopCallSounds = useCallback(() => {
+    callSounds.stop();
+  }, []);
+
   // Pre-warm dynamic ICE/TURN servers on mount so starting/answering calls is instantaneous
   useEffect(() => {
     fetchIceServersConfig().catch(() => {});
@@ -337,14 +345,6 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       acceptingCallIdRef.current = null;
     }
   }, [conversationId, stopCallSounds]);
-
-  const log = (...args) => {
-    if (DEBUG) console.log('[WebRTCCall]', ...args);
-  };
-
-  const stopCallSounds = useCallback(() => {
-    callSounds.stop();
-  }, []);
 
   const closePeer = useCallback((notify = true) => {
     const activeCallId = callIdRef.current || pendingOfferRef.current?.callId;

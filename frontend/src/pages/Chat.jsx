@@ -21,7 +21,7 @@ import FriendContextMenu from '../components/FriendContextMenu';
 import WhatsAppDeleteModal from '../components/WhatsAppDeleteModal';
 import LanguagePickerModal from '../components/LanguagePickerModal';
 import { getLanguageInfo } from '../utils/languages';
-import { getMessagePreview, parseMessageContent } from '../utils/messageContent';
+import { getMessagePreview, parseMessageContent, serializeEditedMessageContent } from '../utils/messageContent';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
 import { formatTimeAgo, formatLastSeenText, getUserActivitySummary, useRelativeTimeTick } from '../utils/timeAgo';
 import { isFriendDeleted, markFriendAsDeleted, unmarkFriendDeleted } from '../utils/deletedFriends';
@@ -302,6 +302,8 @@ export default function Chat({ currentUserId, currentUser }) {
   }, []);
 
   const safeMessages = Array.isArray(messages) ? messages : [];
+  const messagesListRef = useRef(safeMessages);
+  messagesListRef.current = safeMessages;
   const safeConversations = (Array.isArray(conversations) ? conversations : []).filter(
     (c) => {
       if (!c?.otherUser || isFriendDeleted(c?.otherUser)) return false;
@@ -391,31 +393,54 @@ export default function Chat({ currentUserId, currentUser }) {
     }
 
     if (message.content) {
+      const isMutationEvent =
+        message.action === 'MESSAGE_EDIT' ||
+        message.action === 'MESSAGE_DELETE' ||
+        message.action === 'MESSAGE_REACT';
+
       setMessages((prev) => {
         const list = Array.isArray(prev) ? prev : [];
         if (message.id && list.some((m) => m.id === message.id)) {
           return list.map((m) => (m.id === message.id ? { ...m, ...message } : m));
         }
+        if (isMutationEvent) {
+          return list;
+        }
+        return [...list, message];
       });
 
       if (message.conversationId) {
-        dispatch(addStoreMessage({ conversationId: String(message.conversationId), message }));
+        if (isMutationEvent) {
+          dispatch(updateStoreMessage({ conversationId: String(message.conversationId), message }));
+        } else {
+          dispatch(addStoreMessage({ conversationId: String(message.conversationId), message }));
+        }
       }
 
-      setConversations((prev) => {
-        const list = Array.isArray(prev) ? prev : [];
-        const updated = list.map((c) =>
-          String(c.conversationId) === String(message.conversationId || conversationId)
-            ? {
-                ...c,
-                lastMessage: message.content,
-                lastMessageTime: message.timestamp || new Date().toISOString(),
-                lastMessageAt: message.timestamp || new Date().toISOString(),
-              }
-            : c
-        );
-        return sortConversations(updated);
-      });
+      const currentMsgs = messagesListRef.current;
+      const latestMsg = currentMsgs.length > 0 ? currentMsgs[currentMsgs.length - 1] : null;
+      const isLatestMsg = !latestMsg || !message.id || String(latestMsg.id) === String(message.id);
+
+      if (!isMutationEvent || (isLatestMsg && message.action !== 'MESSAGE_REACT')) {
+        setConversations((prev) => {
+          const list = Array.isArray(prev) ? prev : [];
+          const updated = list.map((c) =>
+            String(c.conversationId) === String(message.conversationId || conversationId)
+              ? {
+                  ...c,
+                  lastMessage: message.isDeleted ? 'This message was deleted' : message.content,
+                  ...(isMutationEvent
+                    ? {}
+                    : {
+                        lastMessageTime: message.timestamp || new Date().toISOString(),
+                        lastMessageAt: message.timestamp || new Date().toISOString(),
+                      }),
+                }
+              : c
+          );
+          return isMutationEvent ? updated : sortConversations(updated);
+        });
+      }
     }
   }, [conversationId, dispatch]);
 
@@ -433,6 +458,7 @@ export default function Chat({ currentUserId, currentUser }) {
   }, [currentUserId]);
 
   const {
+    connected: socketConnected,
     sendMessage,
     sendTyping,
     sendReadReceipt,
@@ -472,19 +498,45 @@ export default function Chat({ currentUserId, currentUser }) {
   }, [handleSend]);
 
   const handleSaveEdit = useCallback(
-    (messageId, newContent) => {
-      sendEdit(messageId, newContent);
+    (messageId, newPlainText) => {
+      const currentList = messagesListRef.current;
+      const existingMsg = currentList.find((m) => String(m.id) === String(messageId));
+      const serializedContent = serializeEditedMessageContent(existingMsg?.content, newPlainText);
+      const editedAt = new Date().toISOString();
+
+      sendEdit(messageId, serializedContent);
       setEditingMessage(null);
       setMessages((prev) => {
         const list = Array.isArray(prev) ? prev : [];
         return list.map((m) =>
-          m.id === messageId
-            ? { ...m, content: newContent, isEdited: true, editedAt: new Date().toISOString() }
+          String(m.id) === String(messageId)
+            ? { ...m, content: serializedContent, isEdited: true, editedAt }
             : m
         );
       });
+
+      if (conversationId) {
+        dispatch(
+          updateStoreMessage({
+            conversationId: String(conversationId),
+            message: { id: messageId, content: serializedContent, isEdited: true, editedAt },
+          })
+        );
+      }
+
+      const latestMsg = currentList.length > 0 ? currentList[currentList.length - 1] : null;
+      if (latestMsg && String(latestMsg.id) === String(messageId)) {
+        setConversations((prev) => {
+          const list = Array.isArray(prev) ? prev : [];
+          return list.map((c) =>
+            String(c.conversationId) === String(conversationId)
+              ? { ...c, lastMessage: serializedContent }
+              : c
+          );
+        });
+      }
     },
-    [sendEdit]
+    [conversationId, dispatch, sendEdit]
   );
 
   const handleDelete = useCallback(
@@ -534,6 +586,7 @@ export default function Chat({ currentUserId, currentUser }) {
     currentUserId,
     sendSignal: sendCallSignal,
     onSignal: callSignal,
+    socketConnected,
     autoAccept: Boolean(location.state?.autoAccept),
     initialOffer: location.state?.incomingCall || null,
   });

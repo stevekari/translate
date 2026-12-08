@@ -15,20 +15,27 @@ import com.stevechat.repository.MessageReactionRepository;
 import com.stevechat.repository.MessageRepository;
 import com.stevechat.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 
 @RestController
 public class ChatWebSocketController {
@@ -304,14 +311,106 @@ public class ChatWebSocketController {
                 }
             });
 
+    private static final long CALL_SIGNAL_TTL_MS = 120_000L;
+    private static final int MAX_BUFFERED_SIGNALS_PER_CONV = 100;
+    private final AtomicLong callSignalSeq = new AtomicLong(1L);
+    private final Map<Long, CopyOnWriteArrayList<Map<String, Object>>> recentCallSignalsByConv = new ConcurrentHashMap<>();
+
     @MessageMapping("/call.signal")
     public void signalCall(Map<String, Object> signal, Principal principal) {
-        Object conversationId = signal.get("conversationId");
-        if (conversationId == null) {
+        if (principal == null || principal.getName() == null) {
             return;
         }
-
         Long senderId = resolveSenderId(principal.getName());
+        dispatchCallSignal(signal, senderId);
+    }
+
+    @PostMapping({"/calls/signal", "/api/calls/signal"})
+    public ResponseEntity<?> signalCallViaRest(@RequestBody Map<String, Object> signal, Authentication auth) {
+        if (auth == null || auth.getName() == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Unauthorized"));
+        }
+        Long senderId = resolveSenderId(auth.getName());
+        Map<String, Object> dispatched = dispatchCallSignal(signal, senderId);
+        if (dispatched == null) {
+            return ResponseEntity.badRequest().body(Map.of("ok", false));
+        }
+        return ResponseEntity.ok(Map.of(
+                "ok", true,
+                "signalSeq", dispatched.get("signalSeq")
+        ));
+    }
+
+    @GetMapping({"/calls/signals", "/api/calls/signals"})
+    public ResponseEntity<?> pollCallSignals(
+            @RequestParam("conversationId") Long conversationId,
+            @RequestParam(value = "sinceSeq", defaultValue = "0") long sinceSeq,
+            @RequestParam(value = "callId", required = false) String callId,
+            Authentication auth
+    ) {
+        if (auth == null || auth.getName() == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Unauthorized"));
+        }
+        Long userId = resolveSenderId(auth.getName());
+        Conversation conversation = conversationRepository.findById(conversationId).orElse(null);
+        if (conversation == null ||
+                (!conversation.getUserAId().equals(userId) && !conversation.getUserBId().equals(userId))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden"));
+        }
+
+        long now = System.currentTimeMillis();
+        CopyOnWriteArrayList<Map<String, Object>> buffered = recentCallSignalsByConv.get(conversationId);
+        List<Map<String, Object>> matching = new ArrayList<>();
+        long latestSeq = sinceSeq;
+
+        if (buffered != null && !buffered.isEmpty()) {
+            buffered.removeIf(item -> {
+                Object tsObj = item.get("serverTimestamp");
+                long ts = tsObj instanceof Number ? ((Number) tsObj).longValue() : 0L;
+                return now - ts > CALL_SIGNAL_TTL_MS;
+            });
+
+            for (Map<String, Object> item : buffered) {
+                Object seqObj = item.get("signalSeq");
+                long seq = seqObj instanceof Number ? ((Number) seqObj).longValue() : 0L;
+                if (seq <= sinceSeq) {
+                    continue;
+                }
+                if (seq > latestSeq) {
+                    latestSeq = seq;
+                }
+                Object itemSender = item.get("senderId");
+                if (itemSender != null && String.valueOf(itemSender).equals(String.valueOf(userId))) {
+                    continue;
+                }
+                if (callId != null && !callId.isBlank()) {
+                    Object itemCallId = item.get("callId");
+                    if (itemCallId != null && !callId.equals(String.valueOf(itemCallId))) {
+                        continue;
+                    }
+                }
+                matching.add(item);
+            }
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "signals", matching,
+                "latestSeq", latestSeq
+        ));
+    }
+
+    private Map<String, Object> dispatchCallSignal(Map<String, Object> rawSignal, Long senderId) {
+        if (rawSignal == null) {
+            return null;
+        }
+        Object conversationId = rawSignal.get("conversationId");
+        if (conversationId == null) {
+            return null;
+        }
+
         long conversationIdValue = Long.parseLong(conversationId.toString());
         Conversation conversation = conversationRepository.findById(conversationIdValue)
                 .orElseThrow(() -> new RuntimeException("Conversation not found"));
@@ -323,10 +422,16 @@ public class ChatWebSocketController {
                 : conversation.getUserAId();
         if (blockedUserRepository.existsByBlockerIdAndBlockedId(otherUserId, senderId) ||
                 blockedUserRepository.existsByBlockerIdAndBlockedId(senderId, otherUserId)) {
-            return;
+            return null;
         }
 
+        Map<String, Object> signal = new HashMap<>(rawSignal);
+        long seq = callSignalSeq.getAndIncrement();
+        long now = System.currentTimeMillis();
         signal.put("senderId", senderId);
+        signal.put("conversationId", conversationIdValue);
+        signal.put("signalSeq", seq);
+        signal.put("serverTimestamp", now);
 
         Object callTypeObj = signal.get("callType");
         if ("call-offer".equals(callTypeObj)) {
@@ -338,6 +443,18 @@ public class ChatWebSocketController {
             });
         }
 
+        CopyOnWriteArrayList<Map<String, Object>> convBuffer = recentCallSignalsByConv
+                .computeIfAbsent(conversationIdValue, k -> new CopyOnWriteArrayList<>());
+        convBuffer.removeIf(item -> {
+            Object tsObj = item.get("serverTimestamp");
+            long ts = tsObj instanceof Number ? ((Number) tsObj).longValue() : 0L;
+            return now - ts > CALL_SIGNAL_TTL_MS;
+        });
+        convBuffer.add(new HashMap<>(signal));
+        while (convBuffer.size() > MAX_BUFFERED_SIGNALS_PER_CONV) {
+            convBuffer.remove(0);
+        }
+
         if ("call-end".equals(callTypeObj)) {
             String callId = signal.get("callId") != null ? String.valueOf(signal.get("callId")) : null;
             if (callId == null || endedCallIds.putIfAbsent(callId, Boolean.TRUE) == null) {
@@ -345,11 +462,12 @@ public class ChatWebSocketController {
             }
         }
         messagingTemplate.convertAndSend(
-                "/topic/conversation." + conversationId,
+                "/topic/conversation." + conversationIdValue,
                 signal);
         messagingTemplate.convertAndSend(
                 "/topic/user." + otherUserId + ".calls",
                 signal);
+        return signal;
     }
 
     private void persistCallLog(long conversationId, Long senderId, Map<String, Object> signal) {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHand
 import { uploadMediaFile } from '../api/conversationApi';
 import { useLanguage } from '../contexts/LanguageContext';
 import { createSpeechRecognizer } from '../utils/speechUtils';
+import { getEditableMessageText, getMessagePreview } from '../utils/messageContent';
 import GioCameraModal from './GioCameraModal';
 
 function pickAudioMimeType() {
@@ -80,13 +81,28 @@ const ChatInput = forwardRef(function ChatInput({
   const { t, language } = useLanguage();
 
   const isBusy = uploadingVoice || uploadingFile || disabled;
+  const editingPlainText = editingMessage ? getEditableMessageText(editingMessage.content) : '';
+  const activeEditingIdRef = useRef(null);
 
-
-  // Sync editing message text into input
+  // Sync parsed plain-text of editing message into input (WhatsApp-style, never raw JSON)
   useEffect(() => {
     if (editingMessage) {
-      setText(editingMessage.content || '');
-      inputRef.current?.focus();
+      const plainText = getEditableMessageText(editingMessage.content);
+      setText(plainText);
+      activeEditingIdRef.current = editingMessage.id ?? 'active';
+      requestAnimationFrame(() => {
+        if (inputRef.current) {
+          inputRef.current.focus();
+          const endPos = plainText.length;
+          try {
+            inputRef.current.setSelectionRange(endPos, endPos);
+          } catch {
+            // Ignore selection range errors on unsupported inputs
+          }
+        }
+      });
+    } else if (activeEditingIdRef.current !== null) {
+      activeEditingIdRef.current = null;
     }
   }, [editingMessage]);
 
@@ -251,6 +267,11 @@ const ChatInput = forwardRef(function ChatInput({
     setTimeout(() => setIsSendingAnim(false), 500);
 
     if (editingMessage) {
+      if (trimmed === editingPlainText.trim()) {
+        setText('');
+        onCancelEdit?.();
+        return;
+      }
       onSaveEdit?.(editingMessage.id, trimmed);
       setText('');
       return;
@@ -260,7 +281,7 @@ const ChatInput = forwardRef(function ChatInput({
       content: JSON.stringify({ type: 'text', text: trimmed }),
       replyToId: replyingTo?.id || null,
       replyToSenderName: replyingTo ? (replyingTo.senderName || (replyingTo.isMine ? 'You' : 'Friend')) : null,
-      replyToContent: replyingTo ? (replyingTo.contentSnippet || replyingTo.content || '') : null,
+      replyToContent: replyingTo ? (replyingTo.contentSnippet || getMessagePreview(replyingTo.content) || replyingTo.content || '') : null,
     };
 
     onSend(payload.content, payload.replyToId, payload.replyToSenderName, payload.replyToContent);
@@ -596,7 +617,7 @@ const ChatInput = forwardRef(function ChatInput({
                 Replying to {replyingTo.senderName || (replyingTo.isMine ? 'yourself' : 'Friend')}
               </span>
               <span className="chat-reply-snippet">
-                {replyingTo.contentSnippet || replyingTo.content}
+                {replyingTo.contentSnippet || getMessagePreview(replyingTo.content) || replyingTo.content}
               </span>
             </div>
           </div>
@@ -611,14 +632,14 @@ const ChatInput = forwardRef(function ChatInput({
         </div>
       )}
 
-      {/* Active Editing Message Banner */}
+      {/* Active Editing Message Banner (WhatsApp-style) */}
       {editingMessage && (
         <div className="chat-reply-banner editing">
           <div className="chat-reply-indicator">
             <i className="fa-solid fa-pen"></i>
             <div className="chat-reply-details">
-              <span className="chat-reply-name">Editing Message</span>
-              <span className="chat-reply-snippet">{editingMessage.content}</span>
+              <span className="chat-reply-name">Edit message</span>
+              <span className="chat-reply-snippet">{editingPlainText}</span>
             </div>
           </div>
           <button
@@ -628,6 +649,7 @@ const ChatInput = forwardRef(function ChatInput({
               setText('');
               onCancelEdit?.();
             }}
+            title="Cancel edit (Esc)"
             aria-label="Cancel editing"
           >
             <i className="fa-solid fa-xmark"></i>
@@ -860,12 +882,19 @@ const ChatInput = forwardRef(function ChatInput({
                   disabled
                     ? (disabledPlaceholder || 'Chat is locked')
                     : editingMessage
-                    ? 'Update message...'
+                    ? 'Edit message...'
                     : (imageDraft || documentDraft)
                     ? 'Add a caption...'
                     : 'Type message...'
                 }
                 onChange={handleTextChange}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && editingMessage) {
+                    e.preventDefault();
+                    setText('');
+                    onCancelEdit?.();
+                  }
+                }}
                 onBlur={stopTypingNow}
                 disabled={isBusy}
               />
@@ -918,9 +947,10 @@ const ChatInput = forwardRef(function ChatInput({
             {Boolean(text.trim() || imageDraft || documentDraft || editingMessage) ? (
               <button
                 type="submit"
-                className={`wa-action-circle wa-send-btn fb-messenger-send ${isSendingAnim ? 'sending-active' : ''}`}
+                className={`wa-action-circle wa-send-btn fb-messenger-send ${editingMessage ? 'wa-edit-save-btn' : ''} ${isSendingAnim ? 'sending-active' : ''}`}
                 disabled={isBusy || (!text.trim() && !imageDraft && !documentDraft)}
-                aria-label="Send message"
+                title={editingMessage ? 'Save edited message' : 'Send message'}
+                aria-label={editingMessage ? 'Save edited message' : 'Send message'}
               >
                 {isBusy ? (
                   <i className="fa-solid fa-spinner fa-spin"></i>

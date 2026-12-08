@@ -33,15 +33,26 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
 
         if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
             String authHeader = accessor.getFirstNativeHeader("Authorization");
+            if (authHeader == null || authHeader.isBlank()) {
+                authHeader = accessor.getFirstNativeHeader("authorization");
+            }
 
-            if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                String token = authHeader.substring(7);
-
-                if (jwtUtil.isTokenValid(token)) {
-                    String username = jwtUtil.extractUsername(token);
-                    Principal principal = new UsernamePasswordAuthenticationToken(username, null, null);
-                    accessor.setUser(principal);
+            String token = null;
+            if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                token = authHeader.substring(7).trim();
+            } else if (authHeader != null && !authHeader.isBlank()) {
+                token = authHeader.trim();
+            } else {
+                String rawTokenHeader = accessor.getFirstNativeHeader("token");
+                if (rawTokenHeader != null && !rawTokenHeader.isBlank()) {
+                    token = rawTokenHeader.trim();
                 }
+            }
+
+            if (token != null && !token.isEmpty() && jwtUtil.isTokenValid(token)) {
+                String username = jwtUtil.extractUsername(token);
+                Principal principal = new UsernamePasswordAuthenticationToken(username, null, null);
+                accessor.setUser(principal);
             }
         }
 

@@ -111,6 +111,18 @@ export default function MessageBubble({
   const [isSpeakingTranslation, setIsSpeakingTranslation] = useState(false);
   const translationsCacheRef = useRef({});
   const lastTargetLangRef = useRef(null);
+  const lastRawContentRef = useRef(message.content);
+
+  // Invalidate cached translations whenever a message's content is edited
+  useEffect(() => {
+    if (lastRawContentRef.current !== message.content) {
+      lastRawContentRef.current = message.content;
+      translationsCacheRef.current = {};
+      setTranslation(null);
+      setTranslationError(null);
+      setShowOriginal(false);
+    }
+  }, [message.content]);
 
   const isDeleted = Boolean(message.isDeleted);
   const isEdited = Boolean(message.isEdited);
@@ -1096,7 +1108,7 @@ export default function MessageBubble({
 
         {/* Message Meta (Time, Edited label, Read Receipts) */}
         <div className="message-meta">
-          {isEdited && !isDeleted && <span className="message-edited-badge">(edited)</span>}
+          {isEdited && !isDeleted && <span className="message-edited-badge">Edited</span>}
           <span className="message-time">{time}</span>
           {isMine && !isDeleted && (
             <span

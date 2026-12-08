@@ -59,6 +59,7 @@ public class SecurityConfig {
                                 "/api/news/**",
                                 "/news/**",
                                 "/ws/**",
+                                "/ws-native/**",
                                 "/h2-console/**",
                                 "/media/files/**",
                                 "/media/upload",

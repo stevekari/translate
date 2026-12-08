@@ -11,6 +11,8 @@ const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:openrelay.metered.ca:80' },
   { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:global.stun.twilio.com:3478' },
 ];
 
 const DEFAULT_FALLBACK_TURN_SERVERS = [
@@ -26,6 +28,40 @@ const DEFAULT_FALLBACK_TURN_SERVERS = [
     credential: 'openrelayproject',
   },
 ];
+
+// Wait briefly for pre-pooled STUN/TURN relay candidates to embed directly into localDescription SDP
+// while still allowing Trickle ICE to stream remaining candidates over WebSocket.
+function waitForInitialIceGathering(peer, maxWaitMs = 800) {
+  if (!peer || peer.iceGatheringState === 'complete') {
+    return Promise.resolve();
+  }
+  const hasRelayOrReflexiveInSdp = () => {
+    const sdp = peer.localDescription?.sdp || '';
+    return /\btyp\s+relay\b/.test(sdp) || (/\btyp\s+srflx\b/.test(sdp) && peer.iceGatheringState === 'complete');
+  };
+  if (hasRelayOrReflexiveInSdp()) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timer);
+      peer.removeEventListener?.('icegatheringstatechange', onCheck);
+      peer.removeEventListener?.('icecandidate', onCheck);
+      resolve();
+    };
+    const onCheck = () => {
+      if (peer.iceGatheringState === 'complete' || /\btyp\s+relay\b/.test(peer.localDescription?.sdp || '')) {
+        done();
+      }
+    };
+    const timer = window.setTimeout(done, maxWaitMs);
+    peer.addEventListener?.('icegatheringstatechange', onCheck);
+    peer.addEventListener?.('icecandidate', onCheck);
+  });
+}
 
 function hasTurnServer(servers) {
   return Array.isArray(servers) && servers.some((server) =>
@@ -269,7 +305,15 @@ async function fetchMeteredCallSession(room, peerId) {
   return { enabled: false };
 }
 
-export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSignal, autoAccept = false, initialOffer = null }) {
+export function useWebRTCCall({
+  conversationId,
+  currentUserId,
+  sendSignal,
+  onSignal,
+  socketConnected = true,
+  autoAccept = false,
+  initialOffer = null,
+}) {
   const { t } = useLanguage();
   const peerRef = useRef(null);
   const meteredPeerRef = useRef(null);
@@ -294,6 +338,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const isMountedRef = useRef(true);
   const unmountEndTimerRef = useRef(null);
   const currentUserIdRef = useRef(currentUserId);
+  const lastPolledSignalSeqRef = useRef(0);
   const iceServersRef = useRef([...DEFAULT_STUN_SERVERS, ...DEFAULT_FALLBACK_TURN_SERVERS]);
 
   useEffect(() => {
@@ -642,6 +687,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       log('Performing real ICE restart offer across networks, forceRelay:', useRelay);
       const offer = await peer.createOffer({ iceRestart: true });
       await peer.setLocalDescription(offer);
+      await waitForInitialIceGathering(peer, 750);
       sendSignalRef.current?.({
         callType: 'call-offer',
         callId: callIdRef.current,
@@ -649,7 +695,7 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         mediaType: callTypeRef.current || 'voice',
         renegotiate: true,
         forceRelay: useRelay,
-        offer,
+        offer: peer.localDescription || offer,
       });
       if (iceRestartAnswerTimeoutRef.current) {
         window.clearTimeout(iceRestartAnswerTimeoutRef.current);
@@ -844,10 +890,10 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
           iceRestartTimerRef.current = window.setTimeout(() => {
             iceRestartTimerRef.current = null;
             if (peerRef.current === peer && peer.iceConnectionState === 'checking') {
-              log('ICE still checking across networks after 7s, switching to TURN relay');
+              log('ICE still checking across networks after 5s, switching to TURN relay');
               requestIceRestart(true);
             }
-          }, 7000);
+          }, 5000);
         }
       } else if (state === 'disconnected') {
         log('ICE disconnected, scheduling ICE restart check');
@@ -1117,36 +1163,42 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
       handledEventsRef.current.clear();
       timeoutRef.current = window.setTimeout(() => closePeer(true), 60000);
 
-      const metered = await createMeteredPeerSession(type, `call-${callIdRef.current}`);
-      if (metered) {
-        log('MeteredPeer joined channel, sending call-offer:', metered.channel);
-        sendSignalRef.current?.({
-          callType: 'call-offer',
-          callId: callIdRef.current,
-          callerId: currentUserId,
-          mediaType: type,
-          ringing: true,
-          transport: 'metered-realtime',
-          meteredChannel: metered.channel,
-        });
-        return;
+      // Use native RTCPeerConnection + TURN/STUN over our WebSocket/HTTP signaling by default across different Wi-Fi/mobile networks.
+      // Metered SFU is only used when explicitly opted in via VITE_USE_METERED_SFU=true.
+      const preferMeteredSfu = String(import.meta.env?.VITE_USE_METERED_SFU || '').toLowerCase() === 'true';
+      if (preferMeteredSfu) {
+        const metered = await createMeteredPeerSession(type, `call-${callIdRef.current}`);
+        if (metered) {
+          log('MeteredPeer joined channel, sending call-offer:', metered.channel);
+          sendSignalRef.current?.({
+            callType: 'call-offer',
+            callId: callIdRef.current,
+            callerId: currentUserId,
+            mediaType: type,
+            ringing: true,
+            transport: 'metered-realtime',
+            meteredChannel: metered.channel,
+          });
+          return;
+        }
       }
 
       const peer = await createPeer(type, null);
-      log('Peer created, creating offer');
+      log('RTCPeerConnection created, generating cross-network SDP offer');
       const offer = await peer.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: true,
       });
       await peer.setLocalDescription(offer);
-      log('Local description set, sending call-offer');
+      await waitForInitialIceGathering(peer, 800);
+      log('Local description set with initial STUN/TURN candidates, sending call-offer');
       sendSignalRef.current?.({
         callType: 'call-offer',
         callId: callIdRef.current,
         callerId: currentUserId,
         mediaType: type,
         ringing: true,
-        offer,
+        offer: peer.localDescription || offer,
       });
     } catch (err) {
       console.error('Failed to start call:', err);
@@ -1238,12 +1290,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
 
       const answer = await peer.createAnswer();
       await peer.setLocalDescription(answer);
+      await waitForInitialIceGathering(peer, 800);
 
       sendSignalRef.current?.({
         callType: 'call-answer',
         callId: callIdRef.current,
         callerId: callerIdRef.current,
-        answer,
+        answer: peer.localDescription || answer,
       });
 
       pendingOfferRef.current = null;
@@ -1426,6 +1479,12 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
   const processIncomingSignal = useCallback(
     (signal) => {
       if (!signal || !conversationId) return;
+      if (signal.signalSeq != null) {
+        const seqNum = Number(signal.signalSeq);
+        if (!Number.isNaN(seqNum) && seqNum > lastPolledSignalSeqRef.current) {
+          lastPolledSignalSeqRef.current = seqNum;
+        }
+      }
       if (String(signal.senderId) === String(currentUserId)) return;
       if (signal.conversationId != null && String(signal.conversationId) !== String(conversationId)) return;
 
@@ -1456,12 +1515,13 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
               await flushPendingIceCandidates(peerRef.current);
               const answer = await peerRef.current.createAnswer();
               await peerRef.current.setLocalDescription(answer);
+              await waitForInitialIceGathering(peerRef.current, 650);
               sendSignalRef.current?.({
                 callType: 'call-answer',
                 callId: callIdRef.current,
                 callerId: callerIdRef.current || signal.callerId || signal.senderId,
                 renegotiate: true,
-                answer,
+                answer: peerRef.current.localDescription || answer,
               });
             })
             .catch((err) => log('Renegotiation answer failed:', err));
@@ -1558,12 +1618,9 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         if (signal.candidate && signal.candidate.candidate) {
           if (meteredPeerRef.current) {
-        try {
-          meteredPeerRef.current.addStream(localStreamRef.current, { role: 'camera', label: 'front cam' });
-        } catch (mErr) {
-          log('MeteredPeer addStream upgrade error:', mErr);
-        }
-      } else if (peerRef.current) {
+            return;
+          }
+          if (peerRef.current) {
             addIceCandidateSafe(peerRef.current, signal.candidate);
           } else {
             try {
@@ -1619,6 +1676,59 @@ export function useWebRTCCall({ conversationId, currentUserId, sendSignal, onSig
     window.addEventListener('giochat-call-signal', onGlobalCallSignal);
     return () => window.removeEventListener('giochat-call-signal', onGlobalCallSignal);
   }, [processIncomingSignal]);
+
+  // Cross-network HTTP signal catch-up during active call setup or Wi-Fi reconnection
+  // Guarantees zero missed SDP offers, SDP answers, or TURN ICE candidates even if a carrier proxy briefly drops WebSockets
+  useEffect(() => {
+    if (!conversationId) return undefined;
+    const needsHandshakeCatchup =
+      !socketConnected ||
+      callState === 'calling' ||
+      callState === 'incoming' ||
+      callState === 'connecting' ||
+      Boolean(error);
+    if (!needsHandshakeCatchup) return undefined;
+
+    let cancelled = false;
+    let inFlight = false;
+
+    const pollSignals = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const params = {
+          conversationId,
+          sinceSeq: lastPolledSignalSeqRef.current || 0,
+        };
+        if (callIdRef.current) {
+          params.callId = callIdRef.current;
+        }
+        const res = await api.get('/api/calls/signals', { params, timeout: 5000 }).catch(() =>
+          api.get('/calls/signals', { params, timeout: 5000 })
+        );
+        const latestSeq = Number(res?.data?.latestSeq || 0);
+        if (!Number.isNaN(latestSeq) && latestSeq > lastPolledSignalSeqRef.current) {
+          lastPolledSignalSeqRef.current = latestSeq;
+        }
+        const list = res?.data?.signals;
+        if (!cancelled && Array.isArray(list) && list.length > 0) {
+          list.forEach((sig) => processIncomingSignal(sig));
+        }
+      } catch (_) {
+        // Ignore transient network errors while switching Wi-Fi/mobile interface
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const pollIntervalMs = callState === 'idle' ? 2500 : 1800;
+    pollSignals();
+    const intervalId = window.setInterval(pollSignals, pollIntervalMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [conversationId, callState, error, socketConnected, processIncomingSignal]);
 
   // Initial auto-accept check if offer was preloaded in navigation state
   useEffect(() => {

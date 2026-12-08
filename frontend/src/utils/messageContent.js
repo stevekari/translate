@@ -79,3 +79,28 @@ export function getMessagePreview(rawContent) {
   const text = parsed.text?.trim() ?? '';
   return text || null;
 }
+
+export function getEditableMessageText(rawContent) {
+  if (!rawContent) return '';
+  const parsed = parseMessageContent(rawContent);
+  return typeof parsed.text === 'string' ? parsed.text : '';
+}
+
+export function serializeEditedMessageContent(originalRawContent, newPlainText) {
+  const cleanText = typeof newPlainText === 'string' ? newPlainText.trim() : '';
+  if (typeof originalRawContent === 'string') {
+    try {
+      const parsed = JSON.parse(originalRawContent);
+      if (parsed && typeof parsed === 'object') {
+        return JSON.stringify({
+          ...parsed,
+          type: parsed.type || 'text',
+          text: cleanText,
+        });
+      }
+    } catch {
+      // Legacy plain-text message; normalize to standard structured text payload.
+    }
+  }
+  return JSON.stringify({ type: 'text', text: cleanText });
+}

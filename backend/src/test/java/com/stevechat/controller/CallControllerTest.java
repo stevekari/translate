@@ -1,11 +1,25 @@
 package com.stevechat.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.stevechat.entity.Conversation;
+import com.stevechat.entity.User;
+import com.stevechat.repository.BlockedUserRepository;
+import com.stevechat.repository.ConversationRepository;
+import com.stevechat.repository.MessageReactionRepository;
+import com.stevechat.repository.MessageRepository;
+import com.stevechat.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -67,5 +81,94 @@ class CallControllerTest {
         String jwt = CallController.signLocalRmsJwt("sk_id_abc", "sk_secret_def_1234567890", "user_1", "app_xyz/call-room-42", "Stephen", 3600L);
         assertNotNull(jwt);
         assertEquals(3, jwt.split("\\.").length);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void relaysAndBuffersCallSignalsAcrossWebSocketAndHttpFallback() {
+        User alice = new User("alice", "alice@test.com", "pw");
+        alice.setId(1L);
+        User bob = new User("bob", "bob@test.com", "pw");
+        bob.setId(2L);
+        Conversation conv = new Conversation(1L, 2L);
+        conv.setId(42L);
+
+        MessageRepository messageRepo = (MessageRepository) Proxy.newProxyInstance(
+                MessageRepository.class.getClassLoader(),
+                new Class<?>[]{MessageRepository.class},
+                (proxy, method, args) -> args != null && args.length > 0 ? args[0] : null
+        );
+        ConversationRepository convRepo = (ConversationRepository) Proxy.newProxyInstance(
+                ConversationRepository.class.getClassLoader(),
+                new Class<?>[]{ConversationRepository.class},
+                (proxy, method, args) -> "findById".equals(method.getName()) ? Optional.of(conv) : Optional.empty()
+        );
+        MessageReactionRepository reactionRepo = (MessageReactionRepository) Proxy.newProxyInstance(
+                MessageReactionRepository.class.getClassLoader(),
+                new Class<?>[]{MessageReactionRepository.class},
+                (proxy, method, args) -> List.of()
+        );
+        UserRepository userRepo = (UserRepository) Proxy.newProxyInstance(
+                UserRepository.class.getClassLoader(),
+                new Class<?>[]{UserRepository.class},
+                (proxy, method, args) -> {
+                    if ("findByUsername".equals(method.getName()) && args != null && args.length > 0) {
+                        if ("alice".equals(args[0])) return Optional.of(alice);
+                        if ("bob".equals(args[0])) return Optional.of(bob);
+                    }
+                    if ("findById".equals(method.getName()) && args != null && Long.valueOf(1L).equals(args[0])) {
+                        return Optional.of(alice);
+                    }
+                    return Optional.empty();
+                }
+        );
+        BlockedUserRepository blockedRepo = (BlockedUserRepository) Proxy.newProxyInstance(
+                BlockedUserRepository.class.getClassLoader(),
+                new Class<?>[]{BlockedUserRepository.class},
+                (proxy, method, args) -> Boolean.FALSE
+        );
+
+        List<String> sentTopics = new ArrayList<>();
+        MessageChannel recordingChannel = (message, timeout) -> true;
+        SimpMessagingTemplate messaging = new SimpMessagingTemplate(recordingChannel) {
+            @Override
+            public void convertAndSend(String destination, Object payload) {
+                sentTopics.add(destination);
+            }
+        };
+
+        ChatWebSocketController wsController = new ChatWebSocketController(
+                messageRepo, convRepo, reactionRepo, userRepo, blockedRepo, messaging, new ObjectMapper()
+        );
+
+        Map<String, Object> offerSignal = new HashMap<>();
+        offerSignal.put("conversationId", 42L);
+        offerSignal.put("callType", "call-offer");
+        offerSignal.put("callId", "1-999");
+        offerSignal.put("mediaType", "video");
+        offerSignal.put("offer", Map.of("type", "offer", "sdp", "v=0...a=candidate:1 1 udp 1677729535 203.0.113.5 443 typ relay"));
+
+        ResponseEntity<?> postRes = wsController.signalCallViaRest(
+                offerSignal,
+                new UsernamePasswordAuthenticationToken("alice", null, List.of())
+        );
+        assertEquals(200, postRes.getStatusCode().value());
+
+        assertTrue(sentTopics.contains("/topic/conversation.42"));
+        assertTrue(sentTopics.contains("/topic/user.2.calls"));
+
+        // Bob (on a different Wi-Fi network) polls missed signals and receives Alice's RTCPeerConnection offer
+        ResponseEntity<?> pollRes = wsController.pollCallSignals(
+                42L, 0L, null,
+                new UsernamePasswordAuthenticationToken("bob", null, List.of())
+        );
+        assertEquals(200, pollRes.getStatusCode().value());
+        Map<String, Object> pollBody = (Map<String, Object>) pollRes.getBody();
+        assertNotNull(pollBody);
+        List<Map<String, Object>> signals = (List<Map<String, Object>>) pollBody.get("signals");
+        assertEquals(1, signals.size());
+        assertEquals("call-offer", signals.get(0).get("callType"));
+        assertEquals("1-999", signals.get(0).get("callId"));
+        assertEquals("alice", signals.get(0).get("callerUsername"));
     }
 }

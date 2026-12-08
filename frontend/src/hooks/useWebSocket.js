@@ -2,10 +2,40 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
+import api from '../api/axios';
 import { getWsUrl } from '../utils/apiBaseUrl';
 import { sendMessageRest, markConversationAsRead, editMessage as apiEditMessage, deleteMessage as apiDeleteMessage, reactToMessage as apiReactToMessage } from '../api/conversationApi';
 import { setUserStatus, setUserStatuses, setTyping } from '../store/slices/presenceSlice';
 import { updateMessage, markMessagesAsReadInConv } from '../store/slices/chatSlice';
+
+function broadcastRoomCallSignal(conversationId, signal) {
+  if (!signal || !signal.callType || typeof window === 'undefined') return;
+  const enriched = signal.conversationId != null ? signal : { conversationId, ...signal };
+  if (!window.__giochatCallSignalBuffer) {
+    window.__giochatCallSignalBuffer = new Map();
+  }
+  const callId = enriched.callId;
+  if (
+    callId &&
+    (enriched.callType === 'ice-candidate' ||
+      enriched.callType === 'call-answer' ||
+      enriched.callType === 'media-toggle' ||
+      enriched.callType === 'call-ice-restart-request')
+  ) {
+    const existing = window.__giochatCallSignalBuffer.get(callId) || [];
+    const sigSeq = enriched.signalSeq;
+    const isDup = sigSeq != null && existing.some((item) => item.signalSeq === sigSeq);
+    if (!isDup && existing.length < 150) {
+      existing.push(enriched);
+      window.__giochatCallSignalBuffer.set(callId, existing);
+      if (window.__giochatCallSignalBuffer.size > 20) {
+        const firstKey = window.__giochatCallSignalBuffer.keys().next().value;
+        window.__giochatCallSignalBuffer.delete(firstKey);
+      }
+    }
+  }
+  window.dispatchEvent(new CustomEvent('giochat-call-signal', { detail: enriched }));
+}
 
 export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt) {
   const dispatch = useDispatch();
@@ -34,11 +64,24 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
 
     const token = localStorage.getItem('token');
 
+    let disposed = false;
+
     const client = new Client({
-      webSocketFactory: () => new SockJS(getWsUrl()),
-      connectHeaders: { Authorization: `Bearer ${token}` },
-      reconnectDelay: 3000,
+      webSocketFactory: () =>
+        new SockJS(getWsUrl(), null, {
+          transports: ['websocket', 'xhr-streaming', 'xhr-polling'],
+          timeout: 8000,
+        }),
+      connectHeaders: { Authorization: `Bearer ${token || ''}` },
+      beforeConnect: () => {
+        const latestToken = localStorage.getItem('token') || '';
+        client.connectHeaders = { Authorization: `Bearer ${latestToken}` };
+      },
+      reconnectDelay: 2000,
+      heartbeatIncoming: 10000,
+      heartbeatOutgoing: 10000,
       onConnect: () => {
+        if (disposed) return;
         setConnected(true);
 
         // Presence subscriptions
@@ -78,6 +121,7 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
           try {
             const body = JSON.parse(frame.body);
             if (body.callType) {
+              broadcastRoomCallSignal(conversationId, body);
               onCallSignalRef.current?.(body);
             } else {
               if (body.action === 'MESSAGE_EDIT' || body.action === 'MESSAGE_DELETE' || body.action === 'MESSAGE_REACT') {
@@ -129,6 +173,7 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
         pendingCallSignalsRef.current = [];
       },
       onDisconnect: () => setConnected(false),
+      onWebSocketClose: () => setConnected(false),
       onStompError: (frame) => {
         console.error('STOMP error', frame.headers?.['message'], frame.body);
       },
@@ -137,7 +182,46 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
     client.activate();
     clientRef.current = client;
 
+    // Immediately recover WebSocket when device switches Wi-Fi / 4G / hotspot or wakes up
+    let reconnectTimer = null;
+    const handleNetworkWake = () => {
+      if (disposed) return;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      reconnectTimer = window.setTimeout(async () => {
+        reconnectTimer = null;
+        if (disposed || !clientRef.current) return;
+        if (!clientRef.current.connected) {
+          try {
+            if (clientRef.current.active) {
+              await clientRef.current.deactivate();
+            }
+          } catch (_) {}
+          if (!disposed) {
+            clientRef.current.activate();
+          }
+        }
+      }, 350);
+    };
+
+    const handleVisibilityWake = () => {
+      if (document.visibilityState === 'visible') {
+        handleNetworkWake();
+      }
+    };
+
+    const networkInfo = typeof navigator !== 'undefined'
+      ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection)
+      : null;
+    window.addEventListener('online', handleNetworkWake);
+    document.addEventListener('visibilitychange', handleVisibilityWake);
+    networkInfo?.addEventListener?.('change', handleNetworkWake);
+
     return () => {
+      disposed = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      window.removeEventListener('online', handleNetworkWake);
+      document.removeEventListener('visibilitychange', handleVisibilityWake);
+      networkInfo?.removeEventListener?.('change', handleNetworkWake);
       if (client.active) {
         client.deactivate();
       }
@@ -231,17 +315,27 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
   );
 
   const sendCallSignal = useCallback((signal) => {
+    const payload = { conversationId, ...signal };
     if (clientRef.current?.connected) {
-      clientRef.current.publish({
-        destination: '/app/call.signal',
-        body: JSON.stringify({ conversationId, ...signal }),
-      });
-      return;
+      try {
+        clientRef.current.publish({
+          destination: '/app/call.signal',
+          body: JSON.stringify(payload),
+        });
+        return;
+      } catch (err) {
+        console.warn('Room WebSocket publish failed, falling back:', err);
+      }
     }
     if (typeof window.__giochatPublishCallSignal === 'function' && window.__giochatPublishCallSignal(conversationId, signal)) {
       return;
     }
-    pendingCallSignalsRef.current.push(signal);
+    // Cross-Wi-Fi HTTPS fallback: deliver offer/answer/ICE candidate immediately via REST even while socket reconnects
+    api.post('/api/calls/signal', payload).catch(() => {
+      api.post('/calls/signal', payload).catch(() => {
+        pendingCallSignalsRef.current.push(signal);
+      });
+    });
   }, [conversationId]);
 
   const sendReaction = useCallback(

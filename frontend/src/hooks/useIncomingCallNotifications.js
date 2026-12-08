@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
+import api from '../api/axios';
 import { getMyConversations } from '../api/conversationApi';
 import { getWsUrl } from '../utils/apiBaseUrl';
 import { setUserStatus, setUserStatuses, setTyping, clearTyping } from '../store/slices/presenceSlice';
@@ -14,9 +15,17 @@ function bufferAndBroadcastCallSignal(signal) {
     window.__giochatCallSignalBuffer = new Map();
   }
   const callId = signal.callId;
-  if (callId && (signal.callType === 'ice-candidate' || signal.callType === 'call-answer' || signal.callType === 'media-toggle')) {
+  if (
+    callId &&
+    (signal.callType === 'ice-candidate' ||
+      signal.callType === 'call-answer' ||
+      signal.callType === 'media-toggle' ||
+      signal.callType === 'call-ice-restart-request')
+  ) {
     const existing = window.__giochatCallSignalBuffer.get(callId) || [];
-    if (existing.length < 120) {
+    const sigSeq = signal.signalSeq;
+    const isDup = sigSeq != null && existing.some((item) => item.signalSeq === sigSeq);
+    if (!isDup && existing.length < 150) {
       existing.push(signal);
       window.__giochatCallSignalBuffer.set(callId, existing);
       if (window.__giochatCallSignalBuffer.size > 20) {
@@ -116,7 +125,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
               return;
             }
 
-            if (signal.callType === 'media-toggle') {
+            if (signal.callType === 'media-toggle' || signal.callType === 'call-ice-restart-request' || signal.callType === 'call-received') {
               bufferAndBroadcastCallSignal({ ...signal, conversationId: conversation.conversationId });
               return;
             }
@@ -195,9 +204,17 @@ export function useIncomingCallNotifications(userId, onMessage) {
     let isSubscribed = true;
 
     const client = new Client({
-      webSocketFactory: () => new SockJS(getWsUrl()),
+      webSocketFactory: () =>
+        new SockJS(getWsUrl(), null, {
+          transports: ['websocket', 'xhr-streaming', 'xhr-polling'],
+          timeout: 8000,
+        }),
       connectHeaders: { Authorization: `Bearer ${token}` },
-      reconnectDelay: 5000,
+      beforeConnect: () => {
+        const latestToken = localStorage.getItem('token') || token;
+        client.connectHeaders = { Authorization: `Bearer ${latestToken}` };
+      },
+      reconnectDelay: 2000,
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
       onConnect: () => {
@@ -402,8 +419,46 @@ export function useIncomingCallNotifications(userId, onMessage) {
     client.activate();
     clientRef.current = client;
 
+    // Auto-recover global call/message socket when device changes Wi-Fi / cellular network or returns to foreground
+    let wakeTimer = null;
+    const handleGlobalSocketWake = () => {
+      if (!isSubscribed) return;
+      if (wakeTimer) window.clearTimeout(wakeTimer);
+      wakeTimer = window.setTimeout(async () => {
+        wakeTimer = null;
+        if (!isSubscribed || !clientRef.current) return;
+        if (!clientRef.current.connected) {
+          try {
+            if (clientRef.current.active) {
+              await clientRef.current.deactivate();
+            }
+          } catch (_) {}
+          if (isSubscribed) {
+            clientRef.current.activate();
+          }
+        }
+      }, 350);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        handleGlobalSocketWake();
+      }
+    };
+
+    const netConn = typeof navigator !== 'undefined'
+      ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection)
+      : null;
+    window.addEventListener('online', handleGlobalSocketWake);
+    document.addEventListener('visibilitychange', handleVisibility);
+    netConn?.addEventListener?.('change', handleGlobalSocketWake);
+
     return () => {
       isSubscribed = false;
+      if (wakeTimer) window.clearTimeout(wakeTimer);
+      window.removeEventListener('online', handleGlobalSocketWake);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      netConn?.removeEventListener?.('change', handleGlobalSocketWake);
       if (typeof window !== 'undefined') {
         window.__giochatPublishCallSignal = null;
       }
@@ -447,18 +502,25 @@ export function useIncomingCallNotifications(userId, onMessage) {
   }, []);
 
   const declineCall = useCallback(() => {
-    if (clientRef.current?.connected && incomingCall) {
-      clientRef.current.publish({
-        destination: '/app/call.signal',
-        body: JSON.stringify({
-          conversationId: incomingCall.conversationId,
-          callType: 'call-end',
-          callId: incomingCall.callId,
-          callerId: incomingCall.friend?.id || incomingCall.senderId,
-          mediaType: incomingCall.mediaType,
-          status: 'missed',
-        }),
-      });
+    if (incomingCall) {
+      const declinePayload = {
+        conversationId: incomingCall.conversationId,
+        callType: 'call-end',
+        callId: incomingCall.callId,
+        callerId: incomingCall.friend?.id || incomingCall.senderId,
+        mediaType: incomingCall.mediaType,
+        status: 'missed',
+      };
+      if (clientRef.current?.connected) {
+        clientRef.current.publish({
+          destination: '/app/call.signal',
+          body: JSON.stringify(declinePayload),
+        });
+      } else {
+        api.post('/api/calls/signal', declinePayload).catch(() => {
+          api.post('/calls/signal', declinePayload).catch(() => {});
+        });
+      }
     }
     if (incomingCall?.callId) {
       acceptedOrDismissedCallIdsRef.current.add(incomingCall.callId);

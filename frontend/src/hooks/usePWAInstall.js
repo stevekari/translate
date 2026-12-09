@@ -65,45 +65,22 @@ export function usePWAInstall() {
   }, []);
 
   const installApp = async () => {
-    let promptEvent = deferredPrompt || (typeof window !== 'undefined' ? window.deferredPrompt : null);
-
-    // If beforeinstallprompt hasn't settled yet (e.g. SW just finished activating), wait briefly before falling back
-    if (!promptEvent && typeof window !== 'undefined') {
-      promptEvent = await new Promise((resolve) => {
-        let settled = false;
-        const finish = (ev) => {
-          if (settled) return;
-          settled = true;
-          window.removeEventListener('pwa-prompt-ready', onReady);
-          window.removeEventListener('beforeinstallprompt', onNative);
-          clearTimeout(timer);
-          resolve(ev || window.deferredPrompt || null);
-        };
-        const onReady = (e) => finish(e?.detail);
-        const onNative = (e) => {
-          e.preventDefault();
-          window.deferredPrompt = e;
-          finish(e);
-        };
-        window.addEventListener('pwa-prompt-ready', onReady);
-        window.addEventListener('beforeinstallprompt', onNative);
-        const timer = setTimeout(() => finish(null), 900);
-      });
-    }
+    const promptEvent = deferredPrompt || (typeof window !== 'undefined' ? window.deferredPrompt : null);
 
     if (promptEvent && typeof promptEvent.prompt === 'function') {
       try {
         await promptEvent.prompt();
         const choice = await promptEvent.userChoice;
         if (choice?.outcome === 'accepted') {
-          window.deferredPrompt = null;
-          setDeferredPrompt(null);
           setIsStandalone(true);
           return { success: true };
         }
         return { success: false, outcome: 'dismissed' };
       } catch (err) {
         console.warn('Install prompt error:', err);
+      } finally {
+        window.deferredPrompt = null;
+        setDeferredPrompt(null);
       }
     }
     return { success: false, notSupported: true, isIOS, isAndroid };

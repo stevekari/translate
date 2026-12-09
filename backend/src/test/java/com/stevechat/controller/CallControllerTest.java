@@ -171,4 +171,27 @@ class CallControllerTest {
         assertEquals("1-999", signals.get(0).get("callId"));
         assertEquals("alice", signals.get(0).get("callerUsername"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mintsValidLiveKitJwtAndNormalizesServerUrl() {
+        LiveKitTokenController lkController = new LiveKitTokenController(
+                new ObjectMapper(),
+                "https://giochat-demo.livekit.cloud/",
+                "APItestKey123",
+                "secretTestKey1234567890abcdef"
+        );
+
+        ResponseEntity<?> res = lkController.createToken(
+                new LiveKitTokenController.TokenRequest("family-room-1", "Stephen", "user-7")
+        );
+        assertEquals(200, res.getStatusCode().value());
+        Map<String, Object> body = (Map<String, Object>) res.getBody();
+        assertNotNull(body);
+        assertEquals(Boolean.TRUE, body.get("enabled"));
+        assertEquals("wss://giochat-demo.livekit.cloud", body.get("serverUrl"));
+        String token = (String) body.get("token");
+        assertNotNull(token);
+        assertEquals(3, token.split("\\.").length);
+    }
 }

@@ -1,6 +1,7 @@
 package com.stevechat.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +43,7 @@ public class LiveKitTokenController {
 
     public record TokenRequest(String roomName, String participantName, String participantIdentity) {}
 
+    @Autowired
     public LiveKitTokenController(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
         loadLocalEnvFallback();

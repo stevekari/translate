@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Room, RoomEvent, Track, ConnectionQuality } from 'livekit-client';
 import { MeteredPeer } from '@metered-ca/realtime';
 import api from '../api/axios';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -350,6 +351,42 @@ async function fetchMeteredCallSession(room, peerId) {
   return { enabled: false };
 }
 
+async function fetchLiveKitCallSession(roomName, participantName) {
+  const envUrl = (import.meta.env?.VITE_LIVEKIT_URL || '').trim();
+  for (const endpoint of ['/api/livekit/token', '/livekit/token']) {
+    try {
+      const res = await api.post(
+        endpoint,
+        {
+          roomName,
+          participantName,
+          participantIdentity: participantName,
+        },
+        { timeout: 6000 }
+      );
+      if (res?.data?.token) {
+        const serverUrl = (res.data.serverUrl || res.data.url || envUrl || '').trim();
+        if (serverUrl) {
+          return {
+            enabled: true,
+            token: res.data.token,
+            serverUrl,
+            roomName: res.data.roomName || roomName,
+          };
+        }
+      }
+      if (res?.data && res.data.enabled === false) {
+        return { enabled: false };
+      }
+    } catch (err) {
+      if (err?.response?.status === 503 || err?.response?.status === 400) {
+        return { enabled: false };
+      }
+    }
+  }
+  return { enabled: false };
+}
+
 export function useWebRTCCall({
   conversationId,
   currentUserId,
@@ -361,6 +398,7 @@ export function useWebRTCCall({
 }) {
   const { t } = useLanguage();
   const peerRef = useRef(null);
+  const livekitRoomRef = useRef(null);
   const dataChannelRef = useRef(null);
   const meteredPeerRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -456,6 +494,8 @@ export function useWebRTCCall({
     if (String(prevConvIdRef.current) !== String(conversationId)) {
       prevConvIdRef.current = conversationId;
       stopCallSounds();
+      try { livekitRoomRef.current?.disconnect?.(); } catch (_) {}
+      livekitRoomRef.current = null;
       try { dataChannelRef.current?.close?.(); } catch (_) {}
       dataChannelRef.current = null;
       try { meteredPeerRef.current?.close?.(); } catch (_) {}
@@ -520,6 +560,8 @@ export function useWebRTCCall({
       });
       callSounds.playEndedSound();
     }
+    try { livekitRoomRef.current?.disconnect?.(); } catch (_) {}
+    livekitRoomRef.current = null;
     try { dataChannelRef.current?.close?.(); } catch (_) {}
     dataChannelRef.current = null;
     try { meteredPeerRef.current?.close?.(); } catch (_) {}
@@ -1296,9 +1338,171 @@ export function useWebRTCCall({
     return { mPeer, channel: session.channel };
   }, [getMediaStream, stopCallSounds]);
 
+  const createLiveKitRoomSession = useCallback(async (type, roomName) => {
+    const participantLabel = `user-${currentUserIdRef.current || 'peer'}`;
+    const session = await fetchLiveKitCallSession(roomName, participantLabel);
+    if (!session?.enabled || !session.token || !session.serverUrl) {
+      return null;
+    }
+
+    const room = new Room({
+      adaptiveStream: true,
+      dynacast: true,
+    });
+
+    const syncLocalTracks = () => {
+      const tracks = [];
+      room.localParticipant?.audioTrackPublications?.forEach((pub) => {
+        if (pub?.track?.mediaStreamTrack && pub.track.mediaStreamTrack.readyState !== 'ended') {
+          tracks.push(pub.track.mediaStreamTrack);
+        }
+      });
+      room.localParticipant?.videoTrackPublications?.forEach((pub) => {
+        if (pub?.track?.mediaStreamTrack && pub.track.mediaStreamTrack.readyState !== 'ended') {
+          tracks.push(pub.track.mediaStreamTrack);
+        }
+      });
+      const stream = new MediaStream(tracks);
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+    };
+
+    const syncRemoteTracks = () => {
+      const remoteTracks = [];
+      let hasActiveRemoteVideo = false;
+      room.remoteParticipants?.forEach((participant) => {
+        participant.audioTrackPublications?.forEach((pub) => {
+          if (pub?.track?.mediaStreamTrack && pub.track.mediaStreamTrack.readyState !== 'ended') {
+            try { pub.track.mediaStreamTrack.enabled = true; } catch (_) {}
+            remoteTracks.push(pub.track.mediaStreamTrack);
+          }
+        });
+        participant.videoTrackPublications?.forEach((pub) => {
+          if (pub?.track?.mediaStreamTrack && pub.track.mediaStreamTrack.readyState !== 'ended') {
+            try { pub.track.mediaStreamTrack.enabled = true; } catch (_) {}
+            remoteTracks.push(pub.track.mediaStreamTrack);
+            if (!pub.isMuted) {
+              hasActiveRemoteVideo = true;
+            }
+          }
+        });
+      });
+
+      if (hasActiveRemoteVideo) {
+        setIsRemoteVideoMuted(false);
+        callTypeRef.current = 'video';
+        setCallType('video');
+      }
+
+      remoteStreamRef.current = new MediaStream(remoteTracks);
+      setRemoteStream(new MediaStream(remoteTracks));
+    };
+
+    const markConnected = () => {
+      if (timeoutRef.current) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+      setConnectionFailed(false);
+      setError('');
+      stopCallSounds();
+      setIsRinging(false);
+      setNetworkStats((prev) => ({ ...prev, quality: 'excellent', transportMode: 'relay' }));
+      if (callStateRef.current !== 'connected') {
+        callStateRef.current = 'connected';
+        setCallState('connected');
+        callSounds.playConnectedSound();
+      }
+    };
+
+    room.on(RoomEvent.ParticipantConnected, () => {
+      markConnected();
+      syncRemoteTracks();
+    });
+    room.on(RoomEvent.TrackSubscribed, () => {
+      markConnected();
+      syncRemoteTracks();
+    });
+    room.on(RoomEvent.TrackUnsubscribed, () => syncRemoteTracks());
+    room.on(RoomEvent.TrackMuted, (pub, participant) => {
+      if (participant !== room.localParticipant && pub?.kind === Track.Kind.Video) {
+        setIsRemoteVideoMuted(true);
+      }
+      syncRemoteTracks();
+    });
+    room.on(RoomEvent.TrackUnmuted, (pub, participant) => {
+      if (participant !== room.localParticipant && pub?.kind === Track.Kind.Video) {
+        setIsRemoteVideoMuted(false);
+        callTypeRef.current = 'video';
+        setCallType('video');
+      }
+      syncRemoteTracks();
+    });
+    room.on(RoomEvent.LocalTrackPublished, () => syncLocalTracks());
+    room.on(RoomEvent.LocalTrackUnpublished, () => syncLocalTracks());
+    room.on(RoomEvent.DataReceived, (payloadBytes) => {
+      try {
+        const msg = JSON.parse(new TextDecoder().decode(payloadBytes));
+        if (msg?.type === 'caption' && msg.text) {
+          setRemoteCaption({
+            text: msg.text,
+            lang: msg.lang || 'auto',
+            isFinal: msg.isFinal !== false,
+            timestamp: Date.now(),
+          });
+        }
+      } catch (_) {}
+    });
+    room.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+      if (participant === room.localParticipant) {
+        const mapped =
+          quality === ConnectionQuality.Excellent
+            ? 'excellent'
+            : quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost
+            ? 'weak'
+            : 'good';
+        setNetworkStats((prev) => ({ ...prev, quality: mapped, transportMode: 'relay' }));
+      }
+    });
+    room.on(RoomEvent.Reconnecting, () => {
+      setNetworkStats((prev) => ({ ...prev, quality: 'reconnecting' }));
+      setError('Unstable network — reconnecting via LiveKit Cloud...');
+    });
+    room.on(RoomEvent.Reconnected, () => {
+      setConnectionFailed(false);
+      setError('');
+      setNetworkStats((prev) => ({ ...prev, quality: 'good', transportMode: 'relay' }));
+      syncLocalTracks();
+      syncRemoteTracks();
+    });
+
+    await room.connect(session.serverUrl, session.token);
+    await room.localParticipant.setMicrophoneEnabled(true);
+    if (type === 'video') {
+      const lowData = lowDataModeRef.current;
+      await room.localParticipant.setCameraEnabled(true, {
+        facingMode: currentFacingModeRef.current,
+        resolution: lowData
+          ? { width: 640, height: 360, frameRate: 15 }
+          : { width: 1280, height: 720, frameRate: 30 },
+      });
+    }
+
+    syncLocalTracks();
+    if (room.remoteParticipants.size > 0) {
+      markConnected();
+      syncRemoteTracks();
+    }
+
+    livekitRoomRef.current = room;
+    callTypeRef.current = type;
+    setCallType(type);
+    return { room, roomName: session.roomName };
+  }, [stopCallSounds]);
+
   const startCall = useCallback(async (type) => {
     log('Attempting to start call, current state:', callStateRef.current);
-    if (callStateRef.current !== 'idle' || peerRef.current || meteredPeerRef.current) return;
+    if (callStateRef.current !== 'idle' || peerRef.current || meteredPeerRef.current || livekitRoomRef.current) return;
     if (typeof window !== 'undefined' && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)) {
       setError('Camera and microphone require an HTTPS connection (or localhost).');
       return;
@@ -1321,6 +1525,27 @@ export function useWebRTCCall({
       seenCandidatesRef.current.clear();
       handledEventsRef.current.clear();
       timeoutRef.current = window.setTimeout(() => closePeer(true), 60000);
+
+      // 1. Primary: LiveKit Cloud SFU + Managed Global TURN Relay
+      try {
+        const lkRoomName = `giochat-call-${conversationId || 'direct'}-${callIdRef.current}`;
+        const lkSession = await createLiveKitRoomSession(type, lkRoomName);
+        if (lkSession) {
+          log('LiveKit Cloud room connected, sending call-offer:', lkSession.roomName);
+          sendSignalRef.current?.({
+            callType: 'call-offer',
+            callId: callIdRef.current,
+            callerId: currentUserId,
+            mediaType: type,
+            ringing: true,
+            transport: 'livekit',
+            livekitRoom: lkSession.roomName,
+          });
+          return;
+        }
+      } catch (lkErr) {
+        log('LiveKit Cloud unavailable, falling back to direct RTCPeerConnection + TURN:', lkErr?.message || lkErr);
+      }
 
       // Use native RTCPeerConnection + TURN/STUN over our WebSocket/HTTP signaling by default across different Wi-Fi/mobile networks.
       // Metered SFU is only used when explicitly opted in via VITE_USE_METERED_SFU=true.
@@ -1365,14 +1590,14 @@ export function useWebRTCCall({
       setError(t('callError'));
       closePeer(false);
     }
-  }, [closePeer, createMeteredPeerSession, createPeer, stopCallSounds, t, currentUserId]);
+  }, [closePeer, conversationId, createLiveKitRoomSession, createMeteredPeerSession, createPeer, stopCallSounds, t, currentUserId]);
 
   const acceptCall = useCallback(async (customOffer) => {
     // If customOffer is a DOM event or missing offer, fallback to pendingOfferRef.current
-    const offerSignal = (customOffer && (customOffer.offer || customOffer.meteredChannel))
+    const offerSignal = (customOffer && (customOffer.offer || customOffer.meteredChannel || customOffer.livekitRoom))
       ? customOffer
       : pendingOfferRef.current;
-    if (!offerSignal || (!offerSignal.offer && !offerSignal.meteredChannel)) {
+    if (!offerSignal || (!offerSignal.offer && !offerSignal.meteredChannel && !offerSignal.livekitRoom)) {
       log('Cannot accept call: no valid offer signal available', offerSignal);
       return;
     }
@@ -1380,7 +1605,7 @@ export function useWebRTCCall({
       log('Ignoring duplicate acceptCall for active offer ID', offerSignal.callId);
       return;
     }
-    if ((peerRef.current || meteredPeerRef.current) && callIdRef.current === offerSignal.callId) {
+    if ((peerRef.current || meteredPeerRef.current || livekitRoomRef.current) && callIdRef.current === offerSignal.callId) {
       log('Peer connection already established for offer ID', offerSignal.callId);
       return;
     }
@@ -1416,6 +1641,19 @@ export function useWebRTCCall({
         callType: 'call-received',
         callId: offerSignal.callId,
       });
+
+      if (offerSignal.transport === 'livekit' && offerSignal.livekitRoom) {
+        await createLiveKitRoomSession(offerSignal.mediaType || 'voice', offerSignal.livekitRoom);
+        sendSignalRef.current?.({
+          callType: 'call-answer',
+          callId: callIdRef.current,
+          callerId: callerIdRef.current,
+          transport: 'livekit',
+          livekitRoom: offerSignal.livekitRoom,
+        });
+        pendingOfferRef.current = null;
+        return;
+      }
 
       if (offerSignal.transport === 'metered-realtime' && offerSignal.meteredChannel) {
         await createMeteredPeerSession(offerSignal.mediaType, offerSignal.meteredChannel);
@@ -1465,9 +1703,18 @@ export function useWebRTCCall({
       setError(t('acceptCallError'));
       closePeer(false);
     }
-  }, [addIceCandidateSafe, closePeer, createMeteredPeerSession, createPeer, flushPendingIceCandidates, stopCallSounds, t]);
+  }, [addIceCandidateSafe, closePeer, createLiveKitRoomSession, createMeteredPeerSession, createPeer, flushPendingIceCandidates, stopCallSounds, t]);
 
   const toggleMuteAudio = useCallback(() => {
+    if (livekitRoomRef.current) {
+      const nextEnabled = isMutedAudio;
+      setIsMutedAudio(!nextEnabled);
+      livekitRoomRef.current.localParticipant?.setMicrophoneEnabled?.(nextEnabled).catch(() => {});
+      localStreamRef.current?.getAudioTracks?.().forEach((tr) => {
+        tr.enabled = nextEnabled;
+      });
+      return;
+    }
     if (localStreamRef.current) {
       const audioTracks = localStreamRef.current.getAudioTracks();
       if (audioTracks.length > 0) {
@@ -1479,9 +1726,47 @@ export function useWebRTCCall({
         log('Audio mute toggle, now muted:', !nextEnabled);
       }
     }
-  }, []);
+  }, [isMutedAudio]);
 
   const toggleMuteVideo = useCallback(async () => {
+    if (livekitRoomRef.current) {
+      const room = livekitRoomRef.current;
+      const hasLiveCam = Boolean(
+        localStreamRef.current?.getVideoTracks?.().some((tr) => tr.enabled && tr.readyState === 'live') &&
+        !isMutedVideo
+      );
+      const nextEnabled = !hasLiveCam;
+      try {
+        await room.localParticipant.setCameraEnabled(nextEnabled, {
+          facingMode: currentFacingModeRef.current,
+        });
+        const tracks = [];
+        room.localParticipant?.audioTrackPublications?.forEach((pub) => {
+          if (pub?.track?.mediaStreamTrack) tracks.push(pub.track.mediaStreamTrack);
+        });
+        room.localParticipant?.videoTrackPublications?.forEach((pub) => {
+          if (pub?.track?.mediaStreamTrack) tracks.push(pub.track.mediaStreamTrack);
+        });
+        localStreamRef.current = new MediaStream(tracks);
+        setLocalStream(new MediaStream(tracks));
+        if (nextEnabled) {
+          callTypeRef.current = 'video';
+          setCallType('video');
+          setAutoVoiceProtected(false);
+        }
+        setIsMutedVideo(!nextEnabled);
+        sendSignalRef.current?.({
+          callType: 'media-toggle',
+          callId: callIdRef.current || pendingOfferRef.current?.callId,
+          mediaType: nextEnabled ? 'video' : 'voice',
+          videoEnabled: nextEnabled,
+        });
+      } catch (lkCamErr) {
+        log('LiveKit camera toggle error:', lkCamErr);
+      }
+      return;
+    }
+
     if (!localStreamRef.current) return;
 
     const videoTracks = localStreamRef.current.getVideoTracks();
@@ -1580,9 +1865,38 @@ export function useWebRTCCall({
       mediaType: nextEnabled ? 'video' : 'voice',
       videoEnabled: nextEnabled,
     });
-  }, [getVideoTrackOnly]);
+  }, [getVideoTrackOnly, isMutedVideo]);
 
   const switchCamera = useCallback(async () => {
+    if (livekitRoomRef.current) {
+      try {
+        const nextFacing = currentFacingModeRef.current === 'user' ? 'environment' : 'user';
+        const room = livekitRoomRef.current;
+        const videoPub = Array.from(room.localParticipant?.videoTrackPublications?.values?.() || [])[0];
+        if (videoPub?.track?.restartTrack) {
+          await videoPub.track.restartTrack({ facingMode: nextFacing });
+        } else {
+          await room.localParticipant.setCameraEnabled(true, { facingMode: nextFacing });
+        }
+        currentFacingModeRef.current = nextFacing;
+        setFacingMode(nextFacing);
+        const tracks = [];
+        room.localParticipant?.audioTrackPublications?.forEach((pub) => {
+          if (pub?.track?.mediaStreamTrack) tracks.push(pub.track.mediaStreamTrack);
+        });
+        room.localParticipant?.videoTrackPublications?.forEach((pub) => {
+          if (pub?.track?.mediaStreamTrack) tracks.push(pub.track.mediaStreamTrack);
+        });
+        localStreamRef.current = new MediaStream(tracks);
+        setLocalStream(new MediaStream(tracks));
+        setError('');
+      } catch (err) {
+        log('LiveKit switch camera error:', err);
+        setError('Could not switch camera. Check camera permissions and try again.');
+      }
+      return;
+    }
+
     if ((!peerRef.current && !meteredPeerRef.current) || !localStreamRef.current) return;
     let acquiredTrack = null;
     try {
@@ -1718,7 +2032,7 @@ export function useWebRTCCall({
         signal.callId === callIdRef.current && isCallerRef.current) {
         log('Remote side requested ICE restart after a network change');
         triggerRealIceRestart(Boolean(signal.forceRelay));
-      } else if (signal.callType === 'call-answer' && (peerRef.current || meteredPeerRef.current)) {
+      } else if (signal.callType === 'call-answer' && (peerRef.current || meteredPeerRef.current || livekitRoomRef.current)) {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         const ansKey = `answer-${signal.callId}-${signal.renegotiate ? `${signal.answer?.sdp?.length || 0}-${signal.answer?.sdp?.slice(-32)}` : 'initial'}`;
         if (handledEventsRef.current.has(ansKey)) return;
@@ -1730,6 +2044,14 @@ export function useWebRTCCall({
         if (timeoutRef.current) {
           window.clearTimeout(timeoutRef.current);
           timeoutRef.current = null;
+        }
+
+        if (signal.transport === 'livekit' || (!signal.answer && livekitRoomRef.current)) {
+          if (callStateRef.current !== 'connected') {
+            callStateRef.current = 'connecting';
+            setCallState('connecting');
+          }
+          return;
         }
 
         if (signal.transport === 'metered-realtime' || (!signal.answer && meteredPeerRef.current)) {
@@ -1779,7 +2101,7 @@ export function useWebRTCCall({
       } else if (signal.callType === 'ice-candidate') {
         if (signal.callId && callIdRef.current && signal.callId !== callIdRef.current) return;
         if (signal.candidate && signal.candidate.candidate) {
-          if (meteredPeerRef.current) {
+          if (meteredPeerRef.current || livekitRoomRef.current) {
             return;
           }
           if (peerRef.current) {
@@ -1904,7 +2226,7 @@ export function useWebRTCCall({
 
   // Initial auto-accept check if offer was preloaded in navigation state
   useEffect(() => {
-    if ((initialOffer?.offer || initialOffer?.meteredChannel) && autoAccept && !autoAcceptExecutedRef.current) {
+    if ((initialOffer?.offer || initialOffer?.meteredChannel || initialOffer?.livekitRoom) && autoAccept && !autoAcceptExecutedRef.current) {
       autoAcceptExecutedRef.current = true;
       callIdRef.current = initialOffer.callId;
       callerIdRef.current = initialOffer.callerId || initialOffer.senderId;
@@ -1963,6 +2285,8 @@ export function useWebRTCCall({
             status: savedStatus,
           });
         }
+        try { livekitRoomRef.current?.disconnect?.(); } catch (_) {}
+        livekitRoomRef.current = null;
         try { meteredPeerRef.current?.close?.(); } catch (_) {}
         meteredPeerRef.current = null;
         peerRef.current?.close();
@@ -2002,6 +2326,15 @@ export function useWebRTCCall({
   const sendLiveCaption = useCallback((text, lang = 'en', isFinal = true) => {
     const clean = typeof text === 'string' ? text.trim() : '';
     if (!clean || !callIdRef.current) return;
+    if (livekitRoomRef.current?.localParticipant?.publishData) {
+      try {
+        const bytes = new TextEncoder().encode(
+          JSON.stringify({ type: 'caption', text: clean, lang, isFinal })
+        );
+        livekitRoomRef.current.localParticipant.publishData(bytes, { reliable: true }).catch(() => {});
+        return;
+      } catch (_) {}
+    }
     if (dataChannelRef.current?.readyState === 'open') {
       try {
         dataChannelRef.current.send(

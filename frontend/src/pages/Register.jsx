@@ -4,6 +4,7 @@ import { register, checkDeletedAccount, extractAuthErrorMessage } from '../api/a
 import { registerFirebaseEmailUser } from '../firebase';
 import { uploadMedia } from '../api/mediaApi';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useAuthFormStrings } from '../utils/authI18n';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 import PasswordStrengthMeter, { evaluatePasswordStrength } from '../components/PasswordStrengthMeter';
 import gcLogo from '../assets/giostex-logo.jpeg';
@@ -25,6 +26,7 @@ export default function Register({ onLogin }) {
   const [deletedAccountNotice, setDeletedAccountNotice] = useState(null);
   const navigate = useNavigate();
   const { language, setLanguage, languageOptions, t } = useLanguage();
+  const { s: formStr, isRtl: isRtlForm } = useAuthFormStrings(language);
 
   const strength = evaluatePasswordStrength(password, username, email);
 
@@ -166,21 +168,22 @@ export default function Register({ onLogin }) {
 
   return (
     <div className="auth-page">
-      <form className="auth-card" onSubmit={handleSubmit}>
+      <form className="auth-card" dir={isRtlForm ? 'rtl' : 'ltr'} onSubmit={handleSubmit}>
         <div className="auth-header">
           <img src={gcLogo} alt="GioStex" className="auth-logo" />
-          <h1>Welcome to GioStex 👋</h1>
-          <p className="auth-sub">Create your account • Connect &amp; share with friends worldwide</p>
+          <h1>{formStr.welcomeTitle}</h1>
+          <p className="auth-sub">{formStr.registerSub}</p>
         </div>
 
         <GoogleSignInButton
+          label={formStr.googleBtn}
           onSuccess={handleGoogleSuccess}
           onError={(errMsg) => setError(errMsg)}
           customPhotoUrl={avatarUrl}
         />
 
         <div className="auth-divider">
-          <span>{t('or')}</span>
+          <span>{formStr.or}</span>
         </div>
 
         {/* Optional Profile Photo Picker (Works for both manual registration and Google) */}
@@ -242,7 +245,7 @@ export default function Register({ onLogin }) {
           )}
         </div>
 
-        <label htmlFor="language">{t('language')}</label>
+        <label htmlFor="language">{formStr.languageLabel}</label>
         <select
           id="language"
           value={language}
@@ -257,38 +260,38 @@ export default function Register({ onLogin }) {
           ))}
         </select>
 
-        <label>Full Name</label>
+        <label>{formStr.fullNameLabel}</label>
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. John Doe"
+          placeholder={formStr.fullNamePh}
           required
         />
 
-        <label>{t('username')}</label>
+        <label>{formStr.usernameLabel}</label>
         <input
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="e.g. john_doe"
+          placeholder={formStr.usernamePh}
           required
         />
 
-        <label>{t('email')}</label>
+        <label>{formStr.emailLabel}</label>
         <input
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="your.email@example.com"
+          placeholder={formStr.emailPh}
           required
         />
 
-        <label>Phone number (optional, for SMS password recovery)</label>
+        <label>{formStr.phoneOptLabel}</label>
         <input
           type="tel"
           value={phoneNumber}
           onChange={(e) => setPhoneNumber(e.target.value)}
-          placeholder="+233... or +1..."
+          placeholder={formStr.phonePh}
         />
 
         {/* Security protection alert: Warning not to use original email password */}
@@ -322,21 +325,21 @@ export default function Register({ onLogin }) {
         )}
 
         <label>
-          {t('password')} <span className="auth-pwd-subtitle">(New password for GioStex only)</span>
+          {formStr.passwordLabel}
         </label>
         <div className="pwd-input-wrapper">
           <input
             type={showPassword ? 'text' : 'password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Create a strong, unique password"
+            placeholder={formStr.createPwdPh}
             required
           />
           <button
             type="button"
             className="pwd-toggle-visibility"
             onClick={() => setShowPassword(!showPassword)}
-            title={showPassword ? 'Hide password' : 'Show password'}
+            title={showPassword ? formStr.hidePwd : formStr.showPwd}
           >
             <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
           </button>
@@ -345,20 +348,20 @@ export default function Register({ onLogin }) {
         {/* Real-time Password Strength Meter & Checklist */}
         <PasswordStrengthMeter password={password} username={username} email={email} />
 
-        <label>Confirm Password</label>
+        <label>{formStr.confirmPwdLabel}</label>
         <div className="pwd-input-wrapper">
           <input
             type={showConfirmPassword ? 'text' : 'password'}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
-            placeholder="Retype password to confirm"
+            placeholder={formStr.confirmPwdPh}
             required
           />
           <button
             type="button"
             className="pwd-toggle-visibility"
             onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-            title={showConfirmPassword ? 'Hide password' : 'Show password'}
+            title={showConfirmPassword ? formStr.hidePwd : formStr.showPwd}
           >
             <i className={`fa-solid ${showConfirmPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
           </button>
@@ -381,11 +384,11 @@ export default function Register({ onLogin }) {
 
         <button type="submit" disabled={!strength.isStrong || password !== confirmPassword}>
           <i className="fa-solid fa-user-shield" style={{ marginRight: 6 }}></i>
-          {t('register')}
+          {formStr.registerLink}
         </button>
 
         <p className="auth-switch">
-          {t('haveAccount')} <Link to="/login"> <span>{t('login')}</span></Link>
+          {formStr.haveAccount} <Link to="/login"> <span>{formStr.loginBtn}</span></Link>
         </p>
       </form>
     </div>

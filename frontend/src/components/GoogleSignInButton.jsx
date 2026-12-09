@@ -3,10 +3,11 @@ import { signInWithGoogle } from '../firebase';
 import { loginWithGoogleApi, extractAuthErrorMessage } from '../api/authApi';
 import { useLanguage } from '../contexts/LanguageContext';
 
-export default function GoogleSignInButton({ onSuccess, onError, customPhotoUrl }) {
+export default function GoogleSignInButton({ onSuccess, onError, customPhotoUrl, label }) {
   const [loading, setLoading] = useState(false);
   const lang = useLanguage();
   const t = lang?.t || ((k) => k);
+  const buttonText = label || t('continueWithGoogle');
 
   const handleGoogleClick = async () => {
     if (loading) return;
@@ -35,7 +36,7 @@ export default function GoogleSignInButton({ onSuccess, onError, customPhotoUrl 
       className="google-auth-btn"
       onClick={handleGoogleClick}
       disabled={loading}
-      aria-label={t('continueWithGoogle')}
+      aria-label={buttonText}
     >
       {loading ? (
         <i className="fa-solid fa-circle-notch fa-spin"></i>
@@ -59,7 +60,7 @@ export default function GoogleSignInButton({ onSuccess, onError, customPhotoUrl 
           />
         </svg>
       )}
-      <span>{loading ? t('loading') || 'Signing in...' : t('continueWithGoogle')}</span>
+      <span>{loading ? t('loading') || 'Signing in...' : buttonText}</span>
     </button>
   );
 }

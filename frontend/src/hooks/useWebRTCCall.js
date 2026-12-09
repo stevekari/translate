@@ -458,12 +458,12 @@ export function useWebRTCCall({
       stopCallSounds();
       try { dataChannelRef.current?.close?.(); } catch (_) {}
       dataChannelRef.current = null;
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      localStreamRef.current = null;
       try { meteredPeerRef.current?.close?.(); } catch (_) {}
       meteredPeerRef.current = null;
       peerRef.current?.close();
       peerRef.current = null;
-      localStreamRef.current?.getTracks().forEach((track) => track.stop());
-      localStreamRef.current = null;
       remoteStreamRef.current = null;
       setLocalStream(null);
       setRemoteStream(null);
@@ -510,6 +510,8 @@ export function useWebRTCCall({
     reconnectAttemptsRef.current = 0;
     weakPacketStreakRef.current = 0;
     iceRestartInProgressRef.current = false;
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
     if (notify && activeCallId) {
       sendSignalRef.current?.({
         callType: 'call-end',
@@ -526,8 +528,6 @@ export function useWebRTCCall({
     meteredPeerRef.current = null;
     peerRef.current?.close();
     peerRef.current = null;
-    localStreamRef.current?.getTracks().forEach((track) => track.stop());
-    localStreamRef.current = null;
     setLocalStream(null);
     setRemoteStream(null);
     remoteStreamRef.current = null;
@@ -839,10 +839,22 @@ export function useWebRTCCall({
 
   const createPeer = useCallback(async (type, remoteOffer = null) => {
     log('Creating peer for type', type, 'hasRemoteOffer:', Boolean(remoteOffer));
+    const streamPromise = getMediaStream(type, currentFacingModeRef.current).then((stream) => {
+      localStreamRef.current = stream;
+      return stream;
+    });
     const [stream, iceServers] = await Promise.all([
-      getMediaStream(type, currentFacingModeRef.current),
+      streamPromise,
       fetchIceServersConfig(),
     ]);
+    // getUserMedia can resolve after the user has already hung up. In that
+    // case closePeer had no stream to stop yet, so release this late stream
+    // here before it can create a new peer and leave the camera active.
+    if (callStateRef.current === 'idle') {
+      stream.getTracks().forEach((track) => track.stop());
+      if (localStreamRef.current === stream) localStreamRef.current = null;
+      throw new Error('Call ended before media was ready');
+    }
     iceServersRef.current = iceServers;
     log('Acquired local media stream & ICE servers:', iceServers.length);
 
@@ -1186,6 +1198,11 @@ export function useWebRTCCall({
     }
 
     const stream = await getMediaStream(type, currentFacingModeRef.current);
+    if (callStateRef.current === 'idle') {
+      stream.getTracks().forEach((track) => track.stop());
+      throw new Error('Call ended before media was ready');
+    }
+    localStreamRef.current = stream;
     let initialCachedToken = session.token || null;
 
     const mPeer = new MeteredPeer(
@@ -1954,6 +1971,8 @@ export function useWebRTCCall({
 
       unmountEndTimerRef.current = window.setTimeout(() => {
         if (isMountedRef.current) return;
+        localStreamRef.current?.getTracks().forEach((track) => track.stop());
+        localStreamRef.current = null;
         if (hadActiveCall) {
           sendSignalRef.current?.({
             callType: 'call-end',
@@ -1967,8 +1986,6 @@ export function useWebRTCCall({
         meteredPeerRef.current = null;
         peerRef.current?.close();
         peerRef.current = null;
-        localStreamRef.current?.getTracks().forEach((track) => track.stop());
-        localStreamRef.current = null;
       }, 60);
     };
   }, [stopCallSounds]);

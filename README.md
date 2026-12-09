@@ -50,28 +50,22 @@ The code expires after 10 minutes, can be requested once per minute for an email
 
 Calls use TURN relay candidates so they can connect across restrictive Wi-Fi networks and mobile carriers. This means calls require a reachable TURN server; the backend provides a public fallback, but configure a managed TURN provider or run coturn on a server with a public IP for reliable service.
 
-Configure TURN through the frontend build variables below or the backend provider settings documented in [backend/.env.example](./backend/.env.example). The client combines frontend and backend ICE servers; STUN-only servers cannot relay media when direct connections are blocked by a network.
+### Cloudflare TURN (recommended)
 
-Set these variables in `frontend/.env.production` or pass them as Docker build arguments in the deployment command below:
-
-```
-VITE_TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349
-VITE_TURN_USERNAME=your-turn-username
-VITE_TURN_CREDENTIAL=your-turn-credential
-```
-
-The TURN server must allow UDP/TCP port `3478` and TLS port `5349` when using `turns:`. Rebuild and redeploy the frontend after changing these values. Never commit real TURN credentials; browser builds expose these values to users by design, so use short-lived or restricted TURN credentials from your provider.
-
-For this repository's single-image Fly deployment, pass the provider values as Docker build arguments:
+The backend already requests short-lived ICE credentials from Cloudflare and returns them to the call client. Configure these **on the backend only**, in `backend/.env` for local development:
 
 ```
-fly deploy \
-	--build-arg VITE_TURN_URLS="turn:turn.example.com:3478,turns:turn.example.com:5349" \
-	--build-arg VITE_TURN_USERNAME="your-username" \
-	--build-arg VITE_TURN_CREDENTIAL="your-credential"
+CLOUDFLARE_TURN_KEY_ID=your_turn_key_id
+CLOUDFLARE_TURN_API_TOKEN=your_cloudflare_api_token
 ```
 
-The values come from your TURN provider dashboard. Common options include Metered, Twilio Network Traversal, Xirsys, or a coturn server on a public VPS. A normal app server URL, database password, or Fly secret is not a TURN URL and will not work here.
+For production, set the same variables in your backend host's environment/secrets dashboard (for Render, these variables are declared in `render.yaml`). The API token needs permission to generate Cloudflare Realtime TURN credentials. Keep it out of frontend variables, source control, and browser code. The backend requests credentials with a 24-hour TTL; do not copy static placeholder `username`/`credential` values into the frontend.
+
+Check that the backend is returning Cloudflare TURN configuration by requesting `https://your-backend-host/api/calls/ice-servers`. A successful setup reports `"turnProvider":"cloudflare"` and `"hasDedicatedTurn":true`; the response contains the generated `iceServers`. If it reports `"openrelay-fallback"`, verify the two backend variables and the Cloudflare token permissions, then restart/redeploy the backend. The frontend fetches these servers automatically, so changing TURN settings does not require rebuilding it.
+
+The client also supports static provider credentials through `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL`, but frontend build variables are visible to users. Use them only for deliberately public or restricted credentials. The client combines frontend and backend ICE servers; STUN-only servers cannot relay media when direct connections are blocked by a network.
+
+The TURN server must allow its configured UDP/TCP ports; Cloudflare's generated server list supplies the correct URLs and credentials. Other providers or self-hosted coturn can be configured through the backend variables documented in [backend/.env.example](./backend/.env.example). A normal app server URL, database password, or Fly secret is not a TURN URL and will not work here.
 
 ## How it works
 

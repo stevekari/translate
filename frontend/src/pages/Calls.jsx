@@ -254,7 +254,7 @@ export default function Calls({ currentUserId }) {
               </div>
               {diagReport.relayCandidates === 0 && (
                 <p className="calls-diag-hint">
-                  No TURN relay candidate responded on this network. For reliable calls on mobile data or strict Wi-Fi, set CLOUDFLARE_TURN_KEY_ID &amp; CLOUDFLARE_TURN_API_TOKEN (or METERED_APP_NAME &amp; METERED_API_KEY) on your backend.
+                  No TURN relay candidate responded on this network. Configure CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN on your backend using a Cloudflare Calls: Edit token (not a Workers AI token), or configure METERED_APP_NAME and METERED_API_KEY.
                 </p>
               )}
             </div>

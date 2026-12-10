@@ -59,6 +59,8 @@ CLOUDFLARE_TURN_KEY_ID=your_turn_key_id
 CLOUDFLARE_TURN_API_TOKEN=your_cloudflare_api_token
 ```
 
+Create a separate Cloudflare API token with **Account → Cloudflare Calls → Edit** permission, scoped to the account that owns the TURN key. A Workers AI token/policy does not authorize TURN credential generation. Keep the TURN key ID and token in the backend environment; do not put them in frontend `VITE_` variables.
+
 For production, set the same variables in your backend host's environment/secrets dashboard (for Render, these variables are declared in `render.yaml`). The API token needs permission to generate Cloudflare Realtime TURN credentials. Keep it out of frontend variables, source control, and browser code. The backend requests credentials with a 24-hour TTL; do not copy static placeholder `username`/`credential` values into the frontend.
 
 Check that the backend is returning Cloudflare TURN configuration by requesting `https://your-backend-host/api/calls/ice-servers`. A successful setup reports `"turnProvider":"cloudflare"` and `"hasDedicatedTurn":true`; the response contains the generated `iceServers`. If it reports `"openrelay-fallback"`, verify the two backend variables and the Cloudflare token permissions, then restart/redeploy the backend. The frontend fetches these servers automatically, so changing TURN settings does not require rebuilding it.

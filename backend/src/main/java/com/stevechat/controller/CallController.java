@@ -2,6 +2,8 @@ package com.stevechat.controller;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -31,6 +33,7 @@ import java.util.Map;
 @CrossOrigin(origins = "*", allowedHeaders = "*")
 public class CallController {
 
+    private static final Logger log = LoggerFactory.getLogger(CallController.class);
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(4))
@@ -386,9 +389,13 @@ public class CallController {
                     map.forEach((k, v) -> converted.put(String.valueOf(k), v));
                     return List.of(converted);
                 }
+                log.warn("Cloudflare TURN credential response did not contain usable iceServers");
+            } else {
+                log.warn("Cloudflare TURN credential request returned HTTP {}", response.statusCode());
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
             // Fall through safely to remaining ICE providers
+            log.warn("Cloudflare TURN credential request failed: {}", e.getMessage());
         }
         return List.of();
     }

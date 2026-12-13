@@ -924,6 +924,31 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
 
       {/* Facebook-style Right Main Content Pane */}
       <div className="settings-content fb-settings-content">
+        {/* Facebook Profile Header: Logo + Name + Handle at top */}
+        <div className="fb-settings-profile-header">
+          <div className="fb-settings-header-avatar">
+            <img
+              src={avatarPreview}
+              alt={displayName || username}
+              className="fb-settings-header-avatar-img"
+              onError={(e) => handleAvatarError(e, displayName || username)}
+            />
+            <span className={`fb-settings-status-dot ${onlineIds.includes(user?.id || userProfile?.id) ? 'online' : ''}`} />
+          </div>
+          <div className="fb-settings-header-info">
+            <div className="fb-settings-header-name-row">
+              <span className="fb-settings-header-name">{displayName || username}</span>
+              <span className="fb-settings-header-verified">
+                <i className="fa-solid fa-circle-check" style={{ color: '#1877f2' }} />
+              </span>
+            </div>
+            <span className="fb-settings-header-handle">@{username}</span>
+            <span className="fb-settings-header-subtitle">
+              GioStex • Settings & Privacy
+            </span>
+          </div>
+        </div>
+
         {/* Personal Details / Profile Tab */}
         {tab === 'profile' && (
           <form className="settings-card fb-card" onSubmit={handleSubmit}>

@@ -93,7 +93,7 @@
     justify-content: center;
     height: 100%;
     justify-self: center;
-    gap: 6px;
+    gap: 14px;
 }
 
 .fb-tab {
@@ -253,6 +253,11 @@
     transform: scale(1.05);
 }
 
+.fb-nav-theme-btn {
+    width: 38px;
+    height: 38px;
+}
+
 :root[data-theme='light'] .fb-circle-btn:hover {
     background: rgba(0, 0, 0, 0.08);
 }
@@ -309,6 +314,87 @@
 .fb-profile-wrap {
     display: flex;
     align-items: center;
+}
+
+.fb-profile-menu-wrap {
+    position: relative;
+}
+
+.fb-profile-trigger {
+    gap: 7px;
+    padding: 3px 8px 3px 3px;
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.fb-profile-trigger:hover,
+.fb-profile-trigger[aria-expanded='true'] {
+    background: var(--surface-hi, rgba(255, 255, 255, 0.08));
+}
+
+.fb-profile-caret {
+    color: var(--text-muted);
+    font-size: 0.75rem;
+}
+
+.fb-profile-menu {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: 250px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+    z-index: 1100;
+}
+
+.fb-profile-menu-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 9px 10px 12px;
+    margin-bottom: 5px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+}
+
+.fb-profile-menu-heading span {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
+
+.fb-profile-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+
+.fb-profile-menu-item:hover {
+    background: var(--surface-hi, rgba(255, 255, 255, 0.08));
+}
+
+.fb-profile-menu-icon {
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--surface-hi, rgba(255, 255, 255, 0.08));
 }
 
 .fb-profile-btn {
@@ -592,13 +678,38 @@
     .fb-nav-right {
         gap: 8px;
         margin-left: auto;
+        flex: 0 0 auto;
+    }
+
+    /* Keep the navigation tabs in their own centered space between the logo and actions. */
+    .fb-nav-center {
+        display: flex !important;
+        flex: 1 1 auto;
+        min-width: 0;
+        justify-content: center;
+        gap: 12px;
+        margin: 0 8px;
+    }
+
+    .fb-nav-center .fb-tab {
+        width: 38px;
+        min-width: 38px;
+        height: 38px;
+        padding: 0;
+        font-size: 1.05rem;
+    }
+
+    .fb-nav-theme-btn {
+        display: inline-flex !important;
+        width: 36px;
+        height: 36px;
+        font-size: 0.9rem;
     }
 
     /* Hide redundant desktop/menu & duplicate GioAI buttons on mobile (GioAI is in bottom X menu) */
     .fb-messenger-nav-btn,
     .fb-profile-wrap,
     .fb-logout-btn,
-    .theme-toggle,
     .fb-mobile-menu-btn,
     .navbar .gioai-circle-btn {
         display: none !important;

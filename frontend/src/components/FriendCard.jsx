@@ -38,6 +38,8 @@ export default function FriendCard({
   onMessageClick,
   onDelete,
   onContextMenu,
+  onVoiceCallClick,
+  onVideoCallClick,
   active = false
 }) {
   const dispatch = useDispatch();
@@ -129,7 +131,7 @@ export default function FriendCard({
             )}
           </div>
           {time && <div className="friend-time">{time}</div>}
-          {(onMessageClick || onProfileClick || onDelete) && (
+          {(onMessageClick || onProfileClick || onDelete || onVoiceCallClick || onVideoCallClick) && (
             <div className="friend-card-quick-actions">
               {onMessageClick && (
                 <button
@@ -143,6 +145,34 @@ export default function FriendCard({
                   }}
                 >
                   <i className="fa-solid fa-comment-dots"></i>
+                </button>
+              )}
+              {onVoiceCallClick && (
+                <button
+                  type="button"
+                  className="whatsapp-call-btn voice"
+                  title={`Voice call ${displayName}`}
+                  aria-label={`Voice call ${displayName}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onVoiceCallClick(friend, e, conversationId);
+                  }}
+                >
+                  <i className="fa-solid fa-phone"></i>
+                </button>
+              )}
+              {onVideoCallClick && (
+                <button
+                  type="button"
+                  className="whatsapp-call-btn video"
+                  title={`Video call ${displayName}`}
+                  aria-label={`Video call ${displayName}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onVideoCallClick(friend, e, conversationId);
+                  }}
+                >
+                  <i className="fa-solid fa-video"></i>
                 </button>
               )}
               {onProfileClick && (

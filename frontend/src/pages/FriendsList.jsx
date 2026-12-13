@@ -736,6 +736,8 @@ export default function FriendsList() {
                   onAvatarClick={(friend) => setSelectedProfileUser(friend)}
                   onContextMenu={(e, friend, cId) => handleContextMenu(e, friend, cId)}
                   onDelete={(friend, e, cId) => handleDeleteFriend(friend, e, cId)}
+                  onVoiceCallClick={(friend, e, cId) => handleStartCall(friend, 'voice', cId)}
+                  onVideoCallClick={(friend, e, cId) => handleStartCall(friend, 'video', cId)}
                   onMessageClick={() =>
                     navigate(`/chat/${conv.conversationId}`, {
                       state: { friend: conv.otherUser },

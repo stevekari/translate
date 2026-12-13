@@ -905,6 +905,8 @@ export default function Chat({ currentUserId, currentUser }) {
                 currentUserId={currentUserId}
                 onContextMenu={(e, f, cId) => handleContextMenu(e, f, cId)}
                 onDelete={(f, e, cId) => handleDeleteFriend(f, e, cId)}
+                onVoiceCallClick={(f, e, cId) => call.startCall('voice')}
+                onVideoCallClick={(f, e, cId) => call.startCall('video')}
                 onClick={() => navigate(`/chat/${conv.conversationId}`, { state: { friend: conv.otherUser } })}
                 active={friend?.id === conv.otherUser?.id}
               />

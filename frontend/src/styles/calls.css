@@ -365,3 +365,57 @@
         font-size: 0.9rem;
     }
 }
+
+/* ---------- WhatsApp-Style Call Buttons ---------- */
+.whatsapp-call-btns {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.whatsapp-call-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1.2rem;
+    transition: all 0.18s ease;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.whatsapp-call-btn.voice {
+    background: #25d366;
+    color: #ffffff;
+}
+
+.whatsapp-call-btn.voice:hover {
+    background: #1ebe57;
+    transform: scale(1.05);
+    box-shadow: 0 4px 12px rgba(37, 211, 102, 0.4);
+}
+
+.whatsapp-call-btn.video {
+    background: #0057b7;
+    color: #ffffff;
+}
+
+.whatsapp-call-btn.video:hover {
+    background: #004a9e;
+    transform: scale(1.05);
+    box-shadow: 0 4px 12px rgba(0, 87, 183, 0.4);
+}
+
+.whatsapp-call-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.whatsapp-call-btn i {
+    pointer-events: none;
+}

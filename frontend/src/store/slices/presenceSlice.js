@@ -2,6 +2,16 @@ import { createSlice } from '@reduxjs/toolkit';
 
 const initialMyStatus = localStorage.getItem('gio_user_status') || 'online';
 
+function purgeTypingForUser(state, targetUserId) {
+  if (targetUserId == null || !state.typing) return;
+  const idStr = String(targetUserId);
+  Object.keys(state.typing).forEach((convKey) => {
+    if (String(state.typing[convKey]?.userId) === idStr) {
+      delete state.typing[convKey];
+    }
+  });
+}
+
 const presenceSlice = createSlice({
   name: 'presence',
   initialState: {
@@ -34,6 +44,7 @@ const presenceSlice = createSlice({
         }
       } else {
         state.onlineIds = state.onlineIds.filter((i) => String(i) !== userId);
+        purgeTypingForUser(state, userId);
         if (lastSeen) {
           state.lastSeen[userId] = lastSeen;
         }
@@ -56,6 +67,7 @@ const presenceSlice = createSlice({
             }
           } else {
             state.onlineIds = state.onlineIds.filter((i) => String(i) !== idStr);
+            purgeTypingForUser(state, idStr);
           }
         } else if (val && typeof val === 'object') {
           const isOnline = val.online !== undefined ? Boolean(val.online) : val.status !== 'offline';
@@ -71,6 +83,7 @@ const presenceSlice = createSlice({
             }
           } else {
             state.onlineIds = state.onlineIds.filter((i) => String(i) !== idStr);
+            purgeTypingForUser(state, idStr);
           }
           if (val.lastSeen) {
             state.lastSeen[idStr] = val.lastSeen;
@@ -87,7 +100,7 @@ const presenceSlice = createSlice({
     },
     userCameOnline: (state, action) => {
       const id = String(action.payload.userId || action.payload);
-      if (!state.onlineIds.includes(id)) state.onlineIds.push(id);
+      if (!state.onlineIds.some((i) => String(i) === id)) state.onlineIds.push(id);
       state.userStatuses[id] = {
         ...state.userStatuses[id],
         status: 'online',
@@ -105,22 +118,45 @@ const presenceSlice = createSlice({
         lastSeen,
       };
       state.lastSeen[userId] = lastSeen;
+      purgeTypingForUser(state, userId);
     },
     setTyping: (state, action) => {
-      const { conversationId, userId, username, isTyping } = action.payload;
+      const { conversationId, userId, username, isTyping } = action.payload || {};
+      if (conversationId == null || userId == null) return;
+      const convKey = String(conversationId);
+      const uidStr = String(userId);
+
       if (isTyping) {
-        state.typing[String(conversationId)] = {
+        // Never mark a user as typing if presence reports them offline
+        const knownStatus = state.userStatuses[uidStr];
+        if (knownStatus && knownStatus.online === false) {
+          delete state.typing[convKey];
+          return;
+        }
+        state.typing[convKey] = {
           userId,
           username,
           isTyping: true,
           timestamp: Date.now(),
         };
       } else {
-        delete state.typing[String(conversationId)];
+        const current = state.typing[convKey];
+        if (current && String(current.userId) === uidStr) {
+          delete state.typing[convKey];
+        }
       }
     },
     clearTyping: (state, action) => {
-      delete state.typing[String(action.payload.conversationId)];
+      const { conversationId, userId } = action.payload || {};
+      if (conversationId == null) return;
+      const convKey = String(conversationId);
+      if (userId != null) {
+        const current = state.typing[convKey];
+        if (current && String(current.userId) !== String(userId)) {
+          return;
+        }
+      }
+      delete state.typing[convKey];
     },
   },
 });

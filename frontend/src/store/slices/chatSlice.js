@@ -13,11 +13,13 @@ const chatSlice = createSlice({
       state.conversations = list.reduce((items, conversation) => {
         const id = String(conversation.conversationId);
         const isActive = String(state.activeId) === id;
+        const serverUnread = typeof conversation.unreadCount === 'number' ? conversation.unreadCount : undefined;
+        const prevUnread = state.conversations[id]?.unread || 0;
         items[id] = {
           ...conversation,
           lastMessage: conversation.lastMessage,
           lastMessageAt: conversation.lastMessageTime,
-          unread: isActive ? 0 : (state.conversations[id]?.unread || 0),
+          unread: isActive ? 0 : (serverUnread !== undefined ? Math.max(serverUnread, prevUnread) : prevUnread),
         };
         return items;
       }, {});

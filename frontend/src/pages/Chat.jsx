@@ -39,7 +39,7 @@ import { getFriendFamilyProfile } from '../utils/familyProfiles';
 import { getFadingModeConfig, saveFadingModeConfig } from '../utils/fadingTranslation';
 import { useDispatch, useSelector } from 'react-redux';
 import { setActiveConversation, setMessages as setStoreMessages, addMessage as addStoreMessage, updateMessage as updateStoreMessage } from '../store/slices/chatSlice';
-import { setUserStatuses } from '../store/slices/presenceSlice';
+import { setUserStatuses, clearTyping } from '../store/slices/presenceSlice';
 
 export default function Chat({ currentUserId, currentUser }) {
   const { conversationId } = useParams();
@@ -611,13 +611,26 @@ export default function Chat({ currentUserId, currentUser }) {
       : (friendLastSeenText || t('offline'));
 
   const typingState = typingMap[String(conversationId)];
-  const isTypingFresh = typingState?.timestamp ? (Date.now() - typingState.timestamp < 3500) : true;
+  const isTypingFresh = typingState?.timestamp ? (Date.now() - typingState.timestamp < 4000) : false;
   const isOtherTyping = Boolean(
+    isFriendOnline &&
     typingState?.isTyping &&
     isTypingFresh &&
-    effectiveCurrentUserId != null &&
-    String(typingState.userId) !== String(effectiveCurrentUserId)
+    typingState?.userId != null &&
+    (friendId != null
+      ? String(typingState.userId) === String(friendId)
+      : (effectiveCurrentUserId != null && String(typingState.userId) !== String(effectiveCurrentUserId)))
   );
+
+  useEffect(() => {
+    if (!typingState?.isTyping || !conversationId) return undefined;
+    const elapsed = typingState.timestamp ? Date.now() - typingState.timestamp : 0;
+    const remaining = Math.max(250, 3500 - elapsed);
+    const timer = window.setTimeout(() => {
+      dispatch(clearTyping({ conversationId, userId: typingState.userId }));
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [conversationId, dispatch, typingState?.isTyping, typingState?.timestamp, typingState?.userId]);
 
   useEffect(() => {
     if (selectedFriend) {
@@ -758,10 +771,10 @@ export default function Chat({ currentUserId, currentUser }) {
   }, [conversationId, sendReadReceipt, dispatch]);
 
   const trimmedSearch = search.trim();
-  const showSearchPopup = searchFocused && trimmedSearch.length >= 3;
+  const showSearchPopup = searchFocused && trimmedSearch.length >= 2;
 
   useEffect(() => {
-    if (trimmedSearch.length < 3) {
+    if (trimmedSearch.length < 2) {
       setSearchResults([]);
       return;
     }
@@ -838,7 +851,7 @@ export default function Chat({ currentUserId, currentUser }) {
             <i className="fa-solid fa-magnifying-glass search-icon" />
             <input
               type="text"
-              placeholder="Search for chats and conversations"
+              placeholder="Search friends by name, @username, or email"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onFocus={() => setSearchFocused(true)}

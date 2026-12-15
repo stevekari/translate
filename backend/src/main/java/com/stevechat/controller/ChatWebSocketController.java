@@ -102,6 +102,16 @@ public class ChatWebSocketController {
         Message saved = messageRepository.save(message);
 
         MessageDto dto = new MessageDto(saved, "MESSAGE_CREATE");
+        // Clear any lingering typing indicator for the sender as soon as the message is sent
+        Long recipientId = conv.getUserAId().equals(senderId) ? conv.getUserBId() : conv.getUserAId();
+        Map<String, Object> stopTypingEvent = new HashMap<>();
+        stopTypingEvent.put("conversationId", request.getConversationId());
+        stopTypingEvent.put("userId", senderId);
+        stopTypingEvent.put("recipientId", recipientId);
+        stopTypingEvent.put("isTyping", false);
+        messagingTemplate.convertAndSend("/topic/conversation." + request.getConversationId() + ".typing", stopTypingEvent);
+        messagingTemplate.convertAndSend("/topic/user." + recipientId + ".typing", stopTypingEvent);
+
         // Broadcast to conversation topic
         messagingTemplate.convertAndSend("/topic/conversation." + request.getConversationId(), dto);
         // Direct delivery to both participants' user streams (guarantees instant
@@ -120,32 +130,44 @@ public class ChatWebSocketController {
         persistAndBroadcast(request, senderId);
     }
 
-    // Real-time typing indicators
+    // Real-time typing indicators (strictly delivered to the other participant, never echoed to sender)
     @MessageMapping("/chat.typing")
     public void handleTyping(Map<String, Object> payload, Principal principal) {
         Object conversationId = payload.get("conversationId");
-        if (conversationId == null)
+        if (conversationId == null || principal == null)
             return;
 
         Long senderId = resolveSenderId(principal.getName());
         boolean isTyping = Boolean.parseBoolean(String.valueOf(payload.getOrDefault("isTyping", false)));
 
-        Map<String, Object> typingEvent = new HashMap<>();
-        typingEvent.put("conversationId", conversationId);
-        typingEvent.put("userId", senderId);
-        typingEvent.put("username", principal.getName());
-        typingEvent.put("isTyping", isTyping);
-
-        messagingTemplate.convertAndSend("/topic/conversation." + conversationId + ".typing", typingEvent);
-
+        long convId;
         try {
-            long convId = Long.parseLong(conversationId.toString());
-            conversationRepository.findById(convId).ifPresent(conv -> {
-                messagingTemplate.convertAndSend("/topic/user." + conv.getUserAId() + ".typing", typingEvent);
-                messagingTemplate.convertAndSend("/topic/user." + conv.getUserBId() + ".typing", typingEvent);
-            });
-        } catch (Exception ignored) {
+            convId = Long.parseLong(conversationId.toString());
+        } catch (NumberFormatException e) {
+            return;
         }
+
+        conversationRepository.findById(convId).ifPresent(conv -> {
+            if (!conv.getUserAId().equals(senderId) && !conv.getUserBId().equals(senderId)) {
+                return;
+            }
+            String status = conv.getStatus() != null ? conv.getStatus() : "ACCEPTED";
+            if (!"ACCEPTED".equalsIgnoreCase(status)) {
+                return;
+            }
+
+            Long recipientId = conv.getUserAId().equals(senderId) ? conv.getUserBId() : conv.getUserAId();
+
+            Map<String, Object> typingEvent = new HashMap<>();
+            typingEvent.put("conversationId", convId);
+            typingEvent.put("userId", senderId);
+            typingEvent.put("recipientId", recipientId);
+            typingEvent.put("username", principal.getName());
+            typingEvent.put("isTyping", isTyping);
+
+            messagingTemplate.convertAndSend("/topic/conversation." + convId + ".typing", typingEvent);
+            messagingTemplate.convertAndSend("/topic/user." + recipientId + ".typing", typingEvent);
+        });
     }
 
     // Real-time read receipts

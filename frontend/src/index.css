@@ -17,6 +17,11 @@
 @import './styles/liveScoresAndNews.css';
 @import './styles/weather.css';
 @import './styles/mobileMenu.css';
+@import './styles/topNotification.css';
+@import './styles/calls.css';
+@import './styles/legal.css';
+@import './styles/profileModal.css';
+@import './styles/pwa.css';
 
 /* LIGHT THEME - crisp modern web palette */
 :root,

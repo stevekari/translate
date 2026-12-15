@@ -149,18 +149,28 @@
 
 .fb-tab-badge {
     position: absolute;
-    top: -8px;
-    right: -12px;
+    top: -6px;
+    right: -8px;
     background: #e41e3f;
     color: #ffffff;
-    font-size: 0.72rem;
-    font-weight: 700;
-    padding: 1px 6px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 1px 5px;
     border-radius: 9999px;
-    min-width: 16px;
+    min-width: 17px;
+    height: 17px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     text-align: center;
-    line-height: 14px;
-    box-shadow: 0 2px 4px rgba(228, 30, 63, 0.4);
+    line-height: 1;
+    z-index: 6;
+    box-shadow: 0 2px 6px rgba(228, 30, 63, 0.45);
+}
+
+.fb-tab-badge.is-message-badge {
+    background: #16a34a;
+    box-shadow: 0 2px 6px rgba(22, 163, 74, 0.45);
 }
 
 /* Top Navbar Live Score Matches Button (Always Visible, Reduced Height) */
@@ -578,6 +588,10 @@
     }
 }
 
+.fb-mobile-avatar-trigger {
+    display: none;
+}
+
 @media (max-width: 768px) {
     .nav-desktop-only {
         display: none !important;
@@ -687,16 +701,26 @@
         flex: 1 1 auto;
         min-width: 0;
         justify-content: center;
-        gap: 12px;
-        margin: 0 8px;
+        gap: 6px;
+        margin: 0 4px;
     }
 
     .fb-nav-center .fb-tab {
-        width: 38px;
-        min-width: 38px;
-        height: 38px;
+        width: 36px;
+        min-width: 36px;
+        height: 36px;
         padding: 0;
-        font-size: 1.05rem;
+        font-size: 1.02rem;
+        overflow: visible !important;
+    }
+
+    .fb-nav-center .fb-tab .fb-tab-badge {
+        top: -2px;
+        right: -4px;
+        min-width: 16px;
+        height: 16px;
+        font-size: 0.65rem;
+        padding: 0 4px;
     }
 
     .fb-nav-theme-btn {
@@ -1074,6 +1098,10 @@
 
 .fb-search-ai-cta i:first-child {
     color: #c084fc;
+}
+
+.fb-mobile-avatar-trigger {
+    display: none;
 }
 
 @media (max-width: 768px) {

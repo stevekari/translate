@@ -9,7 +9,6 @@ import { getUserActivitySummary } from '../utils/timeAgo';
 import { isFriendDeleted, unmarkFriendDeleted } from '../utils/deletedFriends';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import { useLanguage } from '../contexts/LanguageContext';
-import { usePWAInstall } from '../hooks/usePWAInstall';
 import { setMyStatus } from '../store/slices/presenceSlice';
 import { signInWithGoogle } from '../firebase';
 import PasswordStrengthMeter, { evaluatePasswordStrength } from '../components/PasswordStrengthMeter';
@@ -17,16 +16,17 @@ import { getFamilyDictionary, addFamilyTerm, removeFamilyTerm } from '../utils/f
 import { getFadingModeConfig, saveFadingModeConfig } from '../utils/fadingTranslation';
 import { WORLD_LANGUAGES } from '../utils/languages';
 import { NEWS_COUNTRIES, NEWS_CATEGORIES } from '../api/newsApi';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export default function Settings({ user, onProfileUpdate, onLogout }) {
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useDispatch();
   const { theme, toggleTheme } = useTheme();
-  const { isStandalone, installApp } = usePWAInstall();
   const onlineIds = useSelector((s) => s.presence?.onlineIds || []);
   const myStatus = useSelector((s) => s.presence?.myStatus || 'online');
   const { language, setLanguage, languageOptions, t } = useLanguage();
+  const { isInstalled, installing, triggerInstall } = usePWAInstall();
 
   const searchTab = new URLSearchParams(location.search).get('tab');
   const [userProfile, setUserProfile] = useState(null);
@@ -891,6 +891,47 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
           </p>
         </div>
 
+        {/* 1-Click Install GioStex App Card */}
+        {!isInstalled && (
+          <div
+            onClick={triggerInstall}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              padding: '12px 14px',
+              marginBottom: '12px',
+              borderRadius: '14px',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
+              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(217, 119, 6, 0.08))',
+              cursor: 'pointer',
+            }}
+          >
+            <img
+              src="/icons/icon-192x192.png"
+              alt="GioStex"
+              style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text)' }}>Install GioStex App</div>
+              <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>One click to add to Home Screen</div>
+            </div>
+            <span
+              style={{
+                padding: '7px 13px',
+                borderRadius: '999px',
+                background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                color: '#fff',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              {installing ? '...' : 'Install'}
+            </span>
+          </div>
+        )}
+
         {/* Navigation list */}
         <div className="fb-nav-list">
           {filteredNavSections.map((item) => (
@@ -1546,34 +1587,6 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
                 </div>
                 <div className="fb-setting-action">
                   <span className="badge success">{t('activeOnline', { count: onlineIds.length })}</span>
-                </div>
-              </div>
-
-              <div className="fb-setting-row">
-                <div className="fb-setting-content">
-                  <h4>📱 GioStex App</h4>
-                  <p>Install GioStex on your desktop or mobile device for instant notifications and full-screen experience.</p>
-                </div>
-                <div className="fb-setting-action">
-                  {isStandalone ? (
-                    <span className="badge success" style={{ padding: '8px 14px', fontSize: '0.85rem' }}>
-                      <i className="fa-solid fa-circle-check"></i> Installed
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        installApp().then((res) => {
-                          if (!res?.success) {
-                            window.dispatchEvent(new CustomEvent('open-pwa-install-modal'));
-                          }
-                        });
-                      }}
-                      className="fb-btn-pwa"
-                    >
-                      <i className="fa-solid fa-download"></i> Install App
-                    </button>
-                  )}
                 </div>
               </div>
             </div>

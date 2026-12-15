@@ -1,72 +1,79 @@
-// public/sw.js
-const CACHE_NAME = 'giochat-v2';
-const ASSETS_TO_CACHE = [
+const CACHE_NAME = 'giostex-pwa-v3';
+const PRECACHE_URLS = [
   '/',
-  '/index.html',
   '/manifest.json',
-  '/gc.png'
+  '/icons/icon-192x192.png',
+  '/icons/icon-512x512.png',
+  '/icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
-  );
   self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
+  );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) return caches.delete(key);
-        })
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-// Network-first strategy (recommended for real-time chat web assets)
+// Chrome requires a fetch handler on an active Service Worker to enable 1-click PWA install.
+// Network-first keeps deployments, API calls, WebRTC, and WebSockets always live and fresh.
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
+  const { request } = event;
+  if (request.method !== 'GET') return;
 
-  const url = new URL(event.request.url);
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
 
-  // Skip WebSocket, API, and media streaming endpoints from caching
+  // Never intercept API, Auth, LiveKit, Media, or WebSocket endpoints
   if (
-    url.pathname.startsWith('/api') ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/auth/') ||
     url.pathname.startsWith('/ws') ||
-    url.pathname.startsWith('/socket.io') ||
-    url.pathname.startsWith('/messages') ||
-    url.pathname.startsWith('/conversations')
+    url.pathname.startsWith('/livekit') ||
+    url.pathname.startsWith('/mint-call-token') ||
+    url.pathname.startsWith('/media/') ||
+    url.pathname.startsWith('/translate') ||
+    url.pathname.startsWith('/news') ||
+    url.pathname.startsWith('/ai')
   ) {
     return;
   }
 
   event.respondWith(
-    fetch(event.request)
+    fetch(request)
       .then((response) => {
-        // Cache successful GET responses for static files
-        if (response && response.status === 200 && response.type === 'basic') {
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseClone);
-          });
+        if (
+          response &&
+          response.status === 200 &&
+          (url.pathname.startsWith('/icons/') || url.pathname === '/manifest.json')
+        ) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
         }
         return response;
       })
-      .catch(() => {
-        // If network fails (offline), fall back to cache cleanly without returning undefined
-        return caches.match(event.request).then((cachedResponse) => {
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          if (event.request.mode === 'navigate') {
-            return caches.match('/index.html').then((idx) => idx || Response.error());
+      .catch(() =>
+        caches.match(request).then((cached) => {
+          if (cached) return cached;
+          if (request.mode === 'navigate') {
+            return caches.match('/');
           }
           return Response.error();
-        });
-      })
+        })
+      )
   );
 });

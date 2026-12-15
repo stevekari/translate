@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { getMyConversations, startConversation, sendMessageRest } from '../api/conversationApi';
 import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
 import { generateQRCodeSVG } from '../utils/qrGenerator';
+import '../styles/community.css';
 
 export default function GlobalCommunityModal({ isOpen, onClose, user }) {
   const navigate = useNavigate();

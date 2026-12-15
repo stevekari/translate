@@ -5,8 +5,19 @@ import SockJS from 'sockjs-client';
 import api from '../api/axios';
 import { getWsUrl } from '../utils/apiBaseUrl';
 import { sendMessageRest, markConversationAsRead, editMessage as apiEditMessage, deleteMessage as apiDeleteMessage, reactToMessage as apiReactToMessage } from '../api/conversationApi';
-import { setUserStatus, setUserStatuses, setTyping } from '../store/slices/presenceSlice';
+import { setUserStatus, setUserStatuses, setTyping, clearTyping } from '../store/slices/presenceSlice';
 import { updateMessage, markMessagesAsReadInConv } from '../store/slices/chatSlice';
+
+function getStoredCurrentUserId() {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.userId ?? parsed?.id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function broadcastRoomCallSignal(conversationId, signal) {
   if (!signal || !signal.callType || typeof window === 'undefined') return;
@@ -45,6 +56,7 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
   const onCallSignalRef = useRef(onCallSignal);
   const onReceiptRef = useRef(onReceipt);
   const pendingCallSignalsRef = useRef([]);
+  const typingExpiryTimerRef = useRef(null);
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
@@ -124,6 +136,9 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
               broadcastRoomCallSignal(conversationId, body);
               onCallSignalRef.current?.(body);
             } else {
+              if (body.senderId != null) {
+                dispatch(clearTyping({ conversationId, userId: body.senderId }));
+              }
               if (body.action === 'MESSAGE_EDIT' || body.action === 'MESSAGE_DELETE' || body.action === 'MESSAGE_REACT') {
                 dispatch(updateMessage({ conversationId, message: body }));
               }
@@ -134,11 +149,24 @@ export function useWebSocket(conversationId, onMessage, onCallSignal, onReceipt)
           }
         });
 
-        // Typing channel
+        // Typing channel (only process the OTHER person's typing, never our own echo)
         client.subscribe(`/topic/conversation.${conversationId}.typing`, (frame) => {
           try {
             const typingData = JSON.parse(frame.body);
+            const myId = getStoredCurrentUserId();
+            if (!typingData || typingData.userId == null) return;
+            if (myId != null && String(typingData.userId) === String(myId)) return;
+
             dispatch(setTyping(typingData));
+            if (typingExpiryTimerRef.current) {
+              clearTimeout(typingExpiryTimerRef.current);
+              typingExpiryTimerRef.current = null;
+            }
+            if (typingData.isTyping) {
+              typingExpiryTimerRef.current = setTimeout(() => {
+                dispatch(clearTyping({ conversationId, userId: typingData.userId }));
+              }, 3500);
+            }
           } catch (err) {
             console.warn('Typing frame error', err);
           }

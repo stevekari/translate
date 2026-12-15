@@ -1,335 +1,199 @@
-/* PWA Floating Bar */
-.pwa-floating-bar {
+.gio-pwa-bar {
   position: fixed;
-  bottom: 80px;
-  right: 16px;
-  max-width: 360px;
-  width: calc(100% - 32px);
-  background: rgba(18, 24, 38, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
-  padding: 10px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
-  z-index: 9998;
-  animation: pwaSlideUp 0.3s ease-out;
+  left: 50%;
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1250;
+  width: min(94vw, 460px);
+  pointer-events: none;
+  animation: gioPwaSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-theme="light"] .pwa-floating-bar {
-  background: rgba(255, 255, 255, 0.95);
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+.gio-pwa-bar.is-auth-page {
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
 }
 
-@keyframes pwaSlideUp {
+@media (min-width: 769px) {
+  .gio-pwa-bar {
+    bottom: 20px;
+  }
+}
+
+@keyframes gioPwaSlideUp {
   from {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translate(-50%, 16px);
   }
-
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate(-50%, 0);
   }
 }
 
-.pwa-floating-left {
+.gio-pwa-bar-inner {
+  pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
-.pwa-floating-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+[data-theme='light'] .gio-pwa-bar-inner {
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  border-color: rgba(245, 158, 11, 0.48);
+  box-shadow:
+    0 14px 32px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(245, 158, 11, 0.12) inset;
+}
+
+.gio-pwa-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
   object-fit: cover;
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
 }
 
-.pwa-floating-info {
-  display: flex;
-  flex-direction: column;
+.gio-pwa-copy {
+  flex: 1;
   min-width: 0;
-}
-
-.pwa-floating-title {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: #f8fafc;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-:root[data-theme="light"] .pwa-floating-title {
-  color: #0f172a;
-}
-
-.pwa-floating-subtitle {
-  font-size: 0.75rem;
-  color: #94a3b8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-:root[data-theme="light"] .pwa-floating-subtitle {
-  color: #64748b;
-}
-
-.pwa-floating-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.pwa-btn-install {
-  background: linear-gradient(135deg, #d97706, #f59e0b);
-  color: #12100c;
-  border: none;
-  border-radius: 8px;
-  padding: 7px 14px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
-  transition: transform 0.15s ease, filter 0.15s ease;
-}
-
-.pwa-btn-install:hover {
-  filter: brightness(1.1);
-  transform: translateY(-1px);
-}
-
-.pwa-btn-close {
-  background: transparent;
-  border: none;
-  color: #94a3b8;
-  font-size: 1.25rem;
-  line-height: 1;
-  padding: 4px 6px;
-  cursor: pointer;
-  border-radius: 6px;
-  transition: color 0.15s ease;
-}
-
-.pwa-btn-close:hover {
-  color: #f8fafc;
-}
-
-:root[data-theme="light"] .pwa-btn-close:hover {
-  color: #0f172a;
-}
-
-@media (min-width: 768px) {
-  .pwa-floating-bar {
-    bottom: 24px;
-    right: 24px;
-  }
-}
-
-/* PWA Guide Modal */
-.pwa-modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  z-index: 10000;
-  animation: fadeIn 0.2s ease-out;
-}
-
-.pwa-modal-card {
-  position: relative;
-  background: #111827;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 20px;
-  width: 100%;
-  max-width: 440px;
-  padding: 28px 24px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-  animation: scaleUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  color: #f8fafc;
-}
-
-:root[data-theme="light"] .pwa-modal-card {
-  background: #ffffff;
-  border-color: rgba(0, 0, 0, 0.1);
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
-  color: #0f172a;
-}
-
-@keyframes scaleUp {
-  from {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.pwa-modal-close {
-  position: absolute;
-  top: 14px;
-  right: 16px;
-  background: transparent;
-  border: none;
-  font-size: 1.5rem;
-  color: #94a3b8;
-  cursor: pointer;
-  padding: 4px;
-  line-height: 1;
-}
-
-.pwa-modal-close:hover {
-  color: #f8fafc;
-}
-
-:root[data-theme="light"] .pwa-modal-close:hover {
-  color: #0f172a;
-}
-
-.pwa-modal-header {
-  text-align: center;
-  margin-bottom: 20px;
-}
-
-.pwa-modal-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  margin-bottom: 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.pwa-modal-header h3 {
-  font-size: 1.25rem;
-  font-weight: 700;
-  margin: 0 0 6px 0;
-}
-
-.pwa-modal-header p {
-  font-size: 0.88rem;
-  color: #94a3b8;
-  margin: 0;
-}
-
-:root[data-theme="light"] .pwa-modal-header p {
-  color: #64748b;
-}
-
-.pwa-modal-direct {
-  text-align: center;
-  margin: 20px 0;
-}
-
-.pwa-modal-btn-install {
-  width: 100%;
-  padding: 13px 20px;
-  font-size: 1rem;
-  font-weight: 700;
-  color: #12100c;
-  background: linear-gradient(135deg, #d97706, #f59e0b, #fbbf24);
-  border: none;
-  border-radius: 12px;
-  cursor: pointer;
-  box-shadow: 0 8px 20px rgba(245, 158, 11, 0.4);
-  transition: transform 0.15s ease, filter 0.15s ease;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-
-.pwa-modal-btn-install:hover {
-  filter: brightness(1.1);
-  transform: translateY(-2px);
-}
-
-.pwa-modal-steps {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin: 20px 0;
-  background: rgba(255, 255, 255, 0.04);
-  padding: 16px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 2px;
 }
 
-:root[data-theme="light"] .pwa-modal-steps {
-  background: #f8fafc;
-  border-color: rgba(0, 0, 0, 0.06);
+.gio-pwa-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.pwa-step-item {
-  display: flex;
+.gio-pwa-sub {
+  font-size: 0.78rem;
+  line-height: 1.28;
+  color: rgba(226, 232, 240, 0.86);
+}
+
+[data-theme='light'] .gio-pwa-sub {
+  color: #475569;
+}
+
+.gio-pwa-install-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.38);
+  transition: transform 0.15s ease, filter 0.15s ease;
 }
 
-.pwa-step-num {
+.gio-pwa-install-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.gio-pwa-install-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.gio-pwa-install-btn:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.gio-pwa-close-btn {
   width: 28px;
   height: 28px;
-  background: #f59e0b;
-  color: #12100c;
+  border: none;
   border-radius: 50%;
-  display: flex;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(248, 250, 252, 0.82);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  font-size: 0.85rem;
-  flex-shrink: 0;
-}
-
-.pwa-step-text {
-  font-size: 0.9rem;
-  color: #e2e8f0;
-  line-height: 1.4;
-}
-
-:root[data-theme="light"] .pwa-step-text {
-  color: #334155;
-}
-
-.pwa-modal-done-btn {
-  width: 100%;
-  padding: 11px;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: #cbd5e1;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
   cursor: pointer;
+  flex-shrink: 0;
+  font-size: 0.82rem;
   transition: background 0.15s ease;
 }
 
-.pwa-modal-done-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+.gio-pwa-close-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
 
-:root[data-theme="light"] .pwa-modal-done-btn {
-  background: #e2e8f0;
-  border-color: #cbd5e1;
-  color: #1e293b;
+[data-theme='light'] .gio-pwa-close-btn {
+  background: rgba(15, 23, 42, 0.07);
+  color: #475569;
+}
+
+[data-theme='light'] .gio-pwa-close-btn:hover {
+  background: rgba(15, 23, 42, 0.14);
+}
+
+/* Compact 1-click Install pill in Navbar */
+.fb-nav-install-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(217, 119, 6, 0.26));
+  color: var(--text, #f8fafc);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.fb-nav-install-pill i {
+  color: #f59e0b;
+}
+
+.fb-nav-install-pill:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #ffffff;
+}
+
+.fb-nav-install-pill:hover i {
+  color: #ffffff;
+}
+
+@media (max-width: 520px) {
+  .fb-nav-install-pill span {
+    display: none;
+  }
+  .fb-nav-install-pill {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
 }

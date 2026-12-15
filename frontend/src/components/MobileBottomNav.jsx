@@ -11,8 +11,31 @@ export default function MobileBottomNav() {
   const { theme, toggleTheme } = useTheme();
   const { t } = useLanguage();
   const { user } = useAuth();
+  const conversations = useSelector((state) => state.chat?.conversations || {});
   const [navHidden, setNavHidden] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const lastScrollYRef = useRef(0);
+
+  useEffect(() => {
+    const handleMenuState = (e) => {
+      setMenuOpen(Boolean(e?.detail?.isOpen));
+    };
+    window.addEventListener('mobile-menu-state-changed', handleMenuState);
+    return () => window.removeEventListener('mobile-menu-state-changed', handleMenuState);
+  }, []);
+
+  const totalChatAlerts = useMemo(() => {
+    const myId = user?.userId || user?.id;
+    let count = 0;
+    Object.values(conversations).forEach((c) => {
+      if (c.status === 'PENDING' && c.initiatorId != null && String(c.initiatorId) !== String(myId)) {
+        count += 1;
+      } else if (c.status !== 'PENDING') {
+        count += Number(c.unread || 0);
+      }
+    });
+    return count;
+  }, [conversations, user]);
 
   const isHomeActive = location.pathname === '/home' || location.pathname === '/feed';
   const isFriendsActive = location.pathname === '/friends';
@@ -112,6 +135,11 @@ export default function MobileBottomNav() {
       >
         <div className="mobile-nav-icon-wrap">
           <i className={`fa-${isFriendsActive ? 'solid' : 'regular'} fa-comment-dots`} />
+          {totalChatAlerts > 0 && (
+            <span className="mobile-nav-badge">
+              {totalChatAlerts > 99 ? '99+' : totalChatAlerts}
+            </span>
+          )}
         </div>
         <span className="mobile-nav-label">{t('chats')}</span>
       </button>
@@ -135,11 +163,12 @@ export default function MobileBottomNav() {
       {/* 5. Menu / Account */}
       <button
         type="button"
-        className={`mobile-nav-item mobile-nav-menu ${isSettingsActive ? 'active' : ''}`}
+        className={`mobile-nav-item mobile-nav-menu ${menuOpen || isSettingsActive ? 'active' : ''}`}
         onClick={() => {
           window.dispatchEvent(new CustomEvent('open-mobile-menu'));
         }}
         aria-label="Menu"
+        aria-expanded={menuOpen}
         title="More Menu - Profile, Live Scores, Weather, Settings"
       >
         <div className="mobile-nav-icon-wrap">

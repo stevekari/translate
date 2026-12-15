@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" translate="no" class="notranslate">
   <head>
     <meta charset="UTF-8" />
+    <meta name="google" content="notranslate" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
@@ -14,6 +15,7 @@
       content="Connect instantly. Translate messages live. Chat securely on any device."
     />
     <!-- PWA & Mobile Meta Tags -->
+    <link rel="manifest" href="/manifest.json" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
@@ -24,20 +26,21 @@
     <meta name="format-detection" content="telephone=no" />
     <meta name="msapplication-tap-highlight" content="no" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.json" />
-
     <script>
-      window.deferredPrompt = null;
-      window.addEventListener("beforeinstallprompt", function (e) {
+      window.__gioInstallPrompt = null;
+      window.__gioIsInstalled = false;
+      window.addEventListener('beforeinstallprompt', function (e) {
         e.preventDefault();
-        window.deferredPrompt = e;
-        window.dispatchEvent(
-          new CustomEvent("pwa-prompt-ready", { detail: e }),
-        );
+        window.__gioInstallPrompt = e;
+        window.dispatchEvent(new CustomEvent('gio-pwa-ready'));
       });
-      window.addEventListener("appinstalled", function () {
-        window.deferredPrompt = null;
-        window.dispatchEvent(new Event("pwa-installed"));
+      window.addEventListener('appinstalled', function () {
+        window.__gioInstallPrompt = null;
+        window.__gioIsInstalled = true;
+        try {
+          localStorage.setItem('gio_pwa_installed', '1');
+        } catch (_) {}
+        window.dispatchEvent(new CustomEvent('gio-pwa-installed'));
       });
     </script>
 
@@ -84,10 +87,10 @@
       referrerpolicy="no-referrer"
     />
     <meta name="theme-color" content="#f59e0b" />
-    <script type="module" crossorigin src="/assets/index-CDiNwYfJ.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/vendor-framework-CRTc7nT2.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-networking-BoBBiGmn.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-C254ZXX1.css">
+    <script type="module" crossorigin src="/assets/index-BUVhI2wh.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/vendor-framework-YWQ46MxA.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-networking-D0hRKQsh.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-DUaVI9cx.css">
   </head>
 
   <body>

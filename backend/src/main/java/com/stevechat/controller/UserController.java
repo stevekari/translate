@@ -119,11 +119,32 @@ public class UserController {
         if (trimmed.isEmpty()) {
             return List.of();
         }
+        final String qLower = trimmed.toLowerCase();
         return userRepository.searchUsers(me.getId(), trimmed)
                 .stream()
+                .sorted((a, b) -> Integer.compare(rankSearchMatch(a, qLower), rankSearchMatch(b, qLower)))
                 .map(UserDto::new)
                 .limit(30)
                 .toList();
+    }
+
+    static int rankSearchMatch(User u, String qLower) {
+        if (u == null || qLower == null || qLower.isEmpty()) return 99;
+        String username = u.getUsername() != null ? u.getUsername().toLowerCase() : "";
+        String displayName = u.getDisplayName() != null ? u.getDisplayName().toLowerCase() : "";
+        String email = u.getEmail() != null ? u.getEmail().toLowerCase() : "";
+        String emailLocal = email.contains("@") ? email.substring(0, email.indexOf('@')) : email;
+
+        if (email.equals(qLower) || username.equals(qLower) || displayName.equals(qLower)) {
+            return 0;
+        }
+        if (username.startsWith(qLower) || displayName.startsWith(qLower) || email.startsWith(qLower) || emailLocal.startsWith(qLower)) {
+            return 1;
+        }
+        if (displayName.contains(" " + qLower)) {
+            return 2;
+        }
+        return 3;
     }
 
     @PostMapping("/block/{id}")

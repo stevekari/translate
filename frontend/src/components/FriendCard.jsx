@@ -62,8 +62,15 @@ export default function FriendCard({
   const statusType = isBusy ? 'busy' : isOnline ? 'online' : 'offline';
   const statusLabel = isBusy ? t('busy') : isOnline ? t('online') : t('offline');
 
-  const typingState = typingMap[String(conversationId)] || typingMap[String(friendId)];
-  const isTyping = Boolean(typingState?.isTyping);
+  const typingState = conversationId != null ? typingMap[String(conversationId)] : null;
+  const isTypingFresh = typingState?.timestamp ? Date.now() - typingState.timestamp < 4000 : false;
+  const isTyping = Boolean(
+    isOnline &&
+    typingState?.isTyping &&
+    isTypingFresh &&
+    friendId != null &&
+    String(typingState.userId) === String(friendId)
+  );
 
   const avatarSrc = resolveAvatarUrl(friend?.avatarUrl || friend?.avatar, friend?.username);
   const displayName = friend?.displayName || presenceObj?.displayName || friend?.username || 'User';

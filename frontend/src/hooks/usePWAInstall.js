@@ -1,97 +1,177 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+
+function checkStandaloneMode() {
+  if (typeof window === 'undefined') return false;
+  if (window.__gioIsInstalled) return true;
+  const isStandaloneMedia =
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+    window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
+    window.matchMedia?.('(display-mode: minimal-ui)')?.matches;
+  const isIosStandalone = window.navigator?.standalone === true;
+  const isTwa = typeof document !== 'undefined' && document.referrer?.startsWith('android-app://');
+  return Boolean(isStandaloneMedia || isIosStandalone || isTwa);
+}
+
+function detectIosDevice() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua);
+  const isIPadOS = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  return isIOS || isIPadOS;
+}
 
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState(
-    typeof window !== 'undefined' ? window.deferredPrompt || null : null
+    () => (typeof window !== 'undefined' ? window.__gioInstallPrompt || null : null)
   );
-  const [isStandalone, setIsStandalone] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isAndroid, setIsAndroid] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(() => {
+    if (checkStandaloneMode()) return true;
+    if (typeof window !== 'undefined' && window.__gioInstallPrompt) {
+      try {
+        localStorage.removeItem('gio_pwa_installed');
+      } catch (_) {}
+      return false;
+    }
+    try {
+      return localStorage.getItem('gio_pwa_installed') === '1';
+    } catch (_) {
+      return false;
+    }
+  });
+  const [installing, setInstalling] = useState(false);
+  const [quickTip, setQuickTip] = useState(null); // null | 'ios' | 'addressbar'
+
+  const isIos = detectIosDevice();
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // Detect standalone mode
-    const isApp =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true ||
-      document.referrer.includes('android-app://');
-    setIsStandalone(isApp);
-
-    // Detect iOS
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const ios = /iphone|ipad|ipod/.test(userAgent);
-    setIsIOS(ios);
-
-    // Detect Android
-    const android = /android/.test(userAgent);
-    setIsAndroid(android);
-
-    const updatePrompt = (e) => {
-      const prompt = e?.detail || window.deferredPrompt;
-      if (prompt) {
-        setDeferredPrompt(prompt);
+    const syncPrompt = () => {
+      if (window.__gioInstallPrompt) {
+        try {
+          localStorage.removeItem('gio_pwa_installed');
+        } catch (_) {}
+        setIsInstalled(false);
+        setDeferredPrompt(window.__gioInstallPrompt);
       }
     };
 
-    const handleBeforeInstall = (e) => {
+    const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
-      window.deferredPrompt = e;
-      setDeferredPrompt(e);
-      window.dispatchEvent(new CustomEvent('pwa-prompt-ready', { detail: e }));
+      window.__gioInstallPrompt = e;
+      syncPrompt();
     };
 
-    const handleAppInstalled = () => {
-      window.deferredPrompt = null;
+    const handleInstalled = () => {
+      window.__gioInstallPrompt = null;
+      window.__gioIsInstalled = true;
       setDeferredPrompt(null);
-      setIsStandalone(true);
+      setIsInstalled(true);
+      setInstalling(false);
+      setQuickTip(null);
+      try {
+        localStorage.setItem('gio_pwa_installed', '1');
+      } catch (_) {}
     };
 
-    window.addEventListener('pwa-prompt-ready', updatePrompt);
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('pwa-installed', handleAppInstalled);
-    window.addEventListener('appinstalled', handleAppInstalled);
+    syncPrompt();
 
-    if (window.deferredPrompt) {
-      setDeferredPrompt(window.deferredPrompt);
-    }
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('gio-pwa-ready', syncPrompt);
+    window.addEventListener('appinstalled', handleInstalled);
+    window.addEventListener('gio-pwa-installed', handleInstalled);
+
+    const mediaQuery = window.matchMedia?.('(display-mode: standalone)');
+    const handleDisplayChange = (ev) => {
+      if (ev.matches) handleInstalled();
+    };
+    mediaQuery?.addEventListener?.('change', handleDisplayChange);
 
     return () => {
-      window.removeEventListener('pwa-prompt-ready', updatePrompt);
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('pwa-installed', handleAppInstalled);
-      window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('gio-pwa-ready', syncPrompt);
+      window.removeEventListener('appinstalled', handleInstalled);
+      window.removeEventListener('gio-pwa-installed', handleInstalled);
+      mediaQuery?.removeEventListener?.('change', handleDisplayChange);
     };
   }, []);
 
-  const installApp = async () => {
-    const promptEvent = deferredPrompt || (typeof window !== 'undefined' ? window.deferredPrompt : null);
-
-    if (promptEvent && typeof promptEvent.prompt === 'function') {
-      try {
-        await promptEvent.prompt();
-        const choice = await promptEvent.userChoice;
-        if (choice?.outcome === 'accepted') {
-          setIsStandalone(true);
-          return { success: true };
-        }
-        return { success: false, outcome: 'dismissed' };
-      } catch (err) {
-        console.warn('Install prompt error:', err);
-      } finally {
-        window.deferredPrompt = null;
-        setDeferredPrompt(null);
+  const waitBrieflyForPrompt = () =>
+    new Promise((resolve) => {
+      if (typeof window === 'undefined') {
+        resolve(null);
+        return;
       }
+      if (window.__gioInstallPrompt) {
+        resolve(window.__gioInstallPrompt);
+        return;
+      }
+      let settled = false;
+      const onReady = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        window.removeEventListener('gio-pwa-ready', onReady);
+        resolve(window.__gioInstallPrompt || null);
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('gio-pwa-ready', onReady);
+        resolve(window.__gioInstallPrompt || null);
+      }, 900);
+      window.addEventListener('gio-pwa-ready', onReady, { once: true });
+    });
+
+  const triggerInstall = useCallback(async () => {
+    if (isInstalled || installing) return { outcome: 'already-installed' };
+
+    setInstalling(true);
+    try {
+      let promptEvent = deferredPrompt || (typeof window !== 'undefined' ? window.__gioInstallPrompt : null);
+      if (!promptEvent && !isIos) {
+        promptEvent = await waitBrieflyForPrompt();
+      }
+
+      if (promptEvent && typeof promptEvent.prompt === 'function') {
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice.catch(() => ({ outcome: 'dismissed' }));
+        if (choice?.outcome === 'accepted') {
+          window.__gioInstallPrompt = null;
+          setDeferredPrompt(null);
+          setIsInstalled(true);
+          setQuickTip(null);
+          try {
+            localStorage.setItem('gio_pwa_installed', '1');
+          } catch (_) {}
+          return { outcome: 'accepted' };
+        }
+        window.__gioInstallPrompt = null;
+        setDeferredPrompt(null);
+        return { outcome: 'dismissed' };
+      }
+
+      // iPhone/iPad Safari or browsers without native prompt event: show 1-line visual badge (zero complicated menus)
+      const tipType = isIos ? 'ios' : 'addressbar';
+      setQuickTip(tipType);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('gio-pwa-open-banner'));
+      }
+      return { outcome: tipType };
+    } finally {
+      setInstalling(false);
     }
-    return { success: false, notSupported: true, isIOS, isAndroid };
-  };
+  }, [deferredPrompt, installing, isInstalled, isIos]);
+
+  const clearQuickTip = useCallback(() => setQuickTip(null), []);
 
   return {
-    canInstall: !isStandalone,
-    hasPrompt: !!(deferredPrompt || (typeof window !== 'undefined' && window.deferredPrompt)),
-    isStandalone,
-    isIOS,
-    isAndroid,
-    installApp,
+    isInstalled,
+    canDirectInstall: Boolean(deferredPrompt),
+    isIos,
+    installing,
+    quickTip,
+    clearQuickTip,
+    triggerInstall,
   };
 }

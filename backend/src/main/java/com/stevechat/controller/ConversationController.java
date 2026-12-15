@@ -462,14 +462,20 @@ public class ConversationController {
 
                     List<Message> convMessages = messageRepository.findByConversationIdOrderByTimestampAsc(conv.getId());
                     Message lastReal = null;
+                    int unreadCount = 0;
                     for (int i = convMessages.size() - 1; i >= 0; i--) {
                         Message candidate = convMessages.get(i);
                         String content = candidate.getContent();
-                        if (content != null && content.contains("\"type\":\"call\"")) {
-                            continue;
+                        boolean isCallEntry = content != null && content.contains("\"type\":\"call\"");
+                        if (!isCallEntry
+                                && !Boolean.TRUE.equals(candidate.getIsDeleted())
+                                && !me.getId().equals(candidate.getSenderId())
+                                && !"READ".equalsIgnoreCase(candidate.getStatus())) {
+                            unreadCount++;
                         }
-                        lastReal = candidate;
-                        break;
+                        if (lastReal == null && !isCallEntry) {
+                            lastReal = candidate;
+                        }
                     }
 
                     String lastContent = null;
@@ -483,7 +489,8 @@ public class ConversationController {
                             lastContent,
                             lastReal != null ? lastReal.getTimestamp() : conv.getCreatedAt(),
                             conv.getStatus() != null ? conv.getStatus() : "ACCEPTED",
-                            conv.getInitiatorId()
+                            conv.getInitiatorId(),
+                            unreadCount
                     );
                 })
                 .toList();

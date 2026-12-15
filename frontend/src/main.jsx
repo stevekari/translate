@@ -18,6 +18,29 @@ if (typeof globalThis.global === 'undefined') {
   globalThis.global = globalThis;
 }
 
+// Guard React Virtual DOM against browser extensions & auto-translate mutating text nodes
+// (prevents NotFoundError: Failed to execute 'insertBefore' / 'removeChild' on 'Node')
+if (typeof window !== 'undefined' && typeof Node === 'function' && Node.prototype) {
+  const originalRemoveChild = Node.prototype.removeChild;
+  Node.prototype.removeChild = function patchedRemoveChild(child) {
+    if (child && child.parentNode !== this) {
+      return child;
+    }
+    return originalRemoveChild.apply(this, arguments);
+  };
+
+  const originalInsertBefore = Node.prototype.insertBefore;
+  Node.prototype.insertBefore = function patchedInsertBefore(newNode, referenceNode) {
+    if (referenceNode && referenceNode.parentNode !== this) {
+      if (referenceNode.parentNode && referenceNode.parentNode.parentNode === this) {
+        return originalInsertBefore.call(this, newNode, referenceNode.parentNode);
+      }
+      return originalInsertBefore.call(this, newNode, null);
+    }
+    return originalInsertBefore.apply(this, arguments);
+  };
+}
+
 // Map legacy 'unload' event listeners to 'pagehide' to prevent browser permissions policy violations
 if (typeof window !== 'undefined' && window.addEventListener) {
   const originalAddEventListener = window.addEventListener.bind(window);

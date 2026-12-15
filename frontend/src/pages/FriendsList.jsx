@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { searchUsers, getPresenceMap, blockUser } from "../api/userApi";
 import { getMyConversations, startConversation, acceptChatRequest, declineChatRequest, deleteConversation, deleteConversationWithUser } from "../api/conversationApi";
 import FriendCard from "../components/FriendCard";
@@ -32,7 +32,17 @@ export default function FriendsList() {
   const [friendTab, setFriendTab] = useState('chats'); // 'chats', 'all', 'requests', 'sent'
   const [requestFeedback, setRequestFeedback] = useState({});
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const urlQuery = params.get('search');
+    if (urlQuery && urlQuery.trim()) {
+      setSearch(urlQuery.trim());
+      setSearchFocused(true);
+    }
+  }, [location.search]);
   const liveConversations = useSelector((state) => state.chat.conversations);
   const onlineIds = useSelector((state) => state.presence?.onlineIds || []);
   const userStatuses = useSelector((state) => state.presence?.userStatuses || {});
@@ -187,7 +197,7 @@ export default function FriendsList() {
   const trimmedSearch = search.trim();
 
   useEffect(() => {
-    if (trimmedSearch.length < 3) {
+    if (trimmedSearch.length < 2) {
       setSearchResults([]);
       return;
     }
@@ -341,7 +351,7 @@ export default function FriendsList() {
     setSelectedProfileUser(friend);
   };
 
-  const showSearchPopup = searchFocused && trimmedSearch.length >= 3;
+  const showSearchPopup = searchFocused && trimmedSearch.length >= 2;
 
   const handleStartCall = async (friend, type, existingConversationId = null) => {
     unmarkFriendDeleted(friend.id || friend.userId, friend.username);
@@ -398,7 +408,7 @@ export default function FriendsList() {
           <div className="search-bar">
             <input
               type="text"
-              placeholder={t('search')}
+              placeholder={`${t('search')} (name, @username, or email)`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onFocus={() => setSearchFocused(true)}

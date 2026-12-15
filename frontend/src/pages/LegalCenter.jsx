@@ -291,11 +291,10 @@ export default function LegalCenter({ defaultTab = 'about' }) {
               </section>
 
               <section className="legal-section">
-                <h3>2. Functional Preferences &amp; Offline PWA Cache</h3>
+                <h3>2. Functional Preferences</h3>
                 <ul>
                   <li><strong>Language &amp; Translation Settings:</strong> Remembers your preferred display language, chat auto-translate toggle, and voice/fading immersion choices.</li>
                   <li><strong>Appearance &amp; Presence Status (`gio_user_status`, theme):</strong> Preserves dark/light UI choices and your online/busy indicator.</li>
-                  <li><strong>Service Worker Assets:</strong> Caches static app files (`sw.js`) for faster reloads and Progressive Web App home-screen support.</li>
                 </ul>
               </section>
 

@@ -148,7 +148,11 @@ export default function GlobalSearchBar({
       if (!u || !u.id) return;
       if (myId != null && String(u.id) === String(myId)) return;
       const existing = map.get(String(u.id));
-      map.set(String(u.id), { ...u, _relStatus: existing?._relStatus || null });
+      map.set(String(u.id), {
+        ...u,
+        _relStatus: existing?._relStatus || null,
+        _matchedRemote: true,
+      });
     });
 
     const all = Array.from(map.values());
@@ -157,12 +161,14 @@ export default function GlobalSearchBar({
     }
     return all
       .filter((u) => {
+        if (u._matchedRemote) return true;
         const dn = (u.displayName || '').toLowerCase();
         const un = (u.username || '').toLowerCase();
+        const em = (u.email || '').toLowerCase();
         const bio = (u.bio || '').toLowerCase();
-        return dn.includes(qLower) || un.includes(qLower) || bio.includes(qLower);
+        return dn.includes(qLower) || un.includes(qLower) || em.includes(qLower) || bio.includes(qLower);
       })
-      .slice(0, 6);
+      .slice(0, 8);
   }, [conversations, remoteUsers, qLower, myId]);
 
   const matchedScores = useMemo(() => {
@@ -338,7 +344,7 @@ export default function GlobalSearchBar({
           ref={inputRef}
           type="text"
           className="fb-search-input"
-          placeholder="Search friends, news, scores, app..."
+          placeholder="Search friends (name, email), news, scores..."
           value={query}
           onFocus={() => {
             setIsOpen(true);

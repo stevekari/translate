@@ -2,46 +2,17 @@
   "id": "/",
   "name": "GioStex",
   "short_name": "GioStex",
-  "description": "Live translated instant messaging, voice, and video calling.",
-  "start_url": "/friends",
+  "description": "Connect instantly across languages with live translated chat, voice, and video calls.",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "orientation": "portrait-primary",
-  "background_color": "#12100c",
-  "theme_color": "#12100c",
-  "categories": ["social", "communication", "productivity"],
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0b141a",
+  "theme_color": "#f59e0b",
   "prefer_related_applications": false,
-  "shortcuts": [
-    {
-      "name": "Open Chats",
-      "short_name": "Chats",
-      "description": "Jump straight to your messages",
-      "url": "/friends",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Home Feed",
-      "short_name": "Feed",
-      "description": "Browse posts and reels",
-      "url": "/home",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Calls",
-      "short_name": "Calls",
-      "description": "View voice and video call history",
-      "url": "/calls",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
-    }
-  ],
+  "categories": ["social", "communication"],
   "icons": [
-    {
-      "src": "/gc.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
     {
       "src": "/icons/icon-192x192.png",
       "sizes": "192x192",
@@ -53,6 +24,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icons/maskable-icon.png",

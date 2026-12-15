@@ -25,15 +25,7 @@ export default function MobileMenuModal({
   formatTemp = (t) => `${t}°C`,
 }) {
   const navigate = useNavigate();
-  const { isStandalone, hasPrompt, installApp } = usePWAInstall();
-
-  const handleInstallToHomeScreen = async () => {
-    const res = await installApp();
-    onClose();
-    if (!res?.success && res?.outcome !== 'dismissed') {
-      window.dispatchEvent(new CustomEvent('open-pwa-install-modal'));
-    }
-  };
+  const { isInstalled, installing, triggerInstall } = usePWAInstall();
 
   // Close on Escape key
   useEffect(() => {
@@ -59,7 +51,10 @@ export default function MobileMenuModal({
 
   if (!isOpen) return null;
 
-  const avatarSrc = resolveAvatarUrl(user?.avatar, user?.username);
+  const avatarSrc = resolveAvatarUrl(
+    user?.avatarUrl || user?.avatar,
+    user?.displayName || user?.username
+  );
 
   return createPortal(
     <div className="mobile-menu-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label="Mobile Navigation Menu">
@@ -280,22 +275,23 @@ export default function MobileMenuModal({
           {/* Preferences & Settings List */}
           <div className="mobile-menu-section-label">Preferences & Account</div>
           <div className="mobile-menu-list">
-            {/* 📱 1-Tap Add to Home Screen / Install PWA */}
-            {!isStandalone && (
+            {/* 📲 1-Click Install App */}
+            {!isInstalled && (
               <div
                 className="mobile-menu-row clickable"
-                onClick={handleInstallToHomeScreen}
+                onClick={() => {
+                  onClose();
+                  triggerInstall();
+                }}
               >
-                <div className="menu-row-icon" style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#fbbf24' }}>
-                  <i className="fa-solid fa-mobile-screen-button" />
+                <div className="menu-row-icon" style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#f59e0b' }}>
+                  <i className={`fa-solid ${installing ? 'fa-spinner fa-spin' : 'fa-download'}`} />
                 </div>
                 <div className="menu-row-info">
-                  <div className="menu-row-title">Add to Home Screen</div>
-                  <div className="menu-row-sub">
-                    {hasPrompt ? 'Tap to install GioStex automatically' : 'Open straight to chats from your home screen'}
-                  </div>
+                  <div className="menu-row-title">Install GioStex App</div>
+                  <div className="menu-row-sub">1-click install onto your Home Screen</div>
                 </div>
-                <span className="menu-row-pill" style={{ background: '#f59e0b', color: '#0f172a', fontWeight: 700 }}>
+                <span className="menu-row-pill" style={{ background: '#f59e0b', color: '#fff', fontWeight: 700 }}>
                   Install
                 </span>
               </div>

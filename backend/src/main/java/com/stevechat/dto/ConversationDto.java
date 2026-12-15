@@ -9,20 +9,26 @@ public class ConversationDto {
     private LocalDateTime lastMessageTime;
     private String status;
     private Long initiatorId;
+    private int unreadCount;
 
     public ConversationDto() {}
 
     public ConversationDto(Long conversationId, UserDto otherUser, String lastMessage, LocalDateTime lastMessageTime) {
-        this(conversationId, otherUser, lastMessage, lastMessageTime, "ACCEPTED", null);
+        this(conversationId, otherUser, lastMessage, lastMessageTime, "ACCEPTED", null, 0);
     }
 
     public ConversationDto(Long conversationId, UserDto otherUser, String lastMessage, LocalDateTime lastMessageTime, String status, Long initiatorId) {
+        this(conversationId, otherUser, lastMessage, lastMessageTime, status, initiatorId, 0);
+    }
+
+    public ConversationDto(Long conversationId, UserDto otherUser, String lastMessage, LocalDateTime lastMessageTime, String status, Long initiatorId, int unreadCount) {
         this.conversationId = conversationId;
         this.otherUser = otherUser;
         this.lastMessage = lastMessage;
         this.lastMessageTime = lastMessageTime;
         this.status = status != null ? status : "ACCEPTED";
         this.initiatorId = initiatorId;
+        this.unreadCount = Math.max(0, unreadCount);
     }
 
     public Long getConversationId() { return conversationId; }
@@ -42,5 +48,7 @@ public class ConversationDto {
 
     public Long getInitiatorId() { return initiatorId; }
     public void setInitiatorId(Long initiatorId) { this.initiatorId = initiatorId; }
-}
 
+    public int getUnreadCount() { return unreadCount; }
+    public void setUnreadCount(int unreadCount) { this.unreadCount = Math.max(0, unreadCount); }
+}

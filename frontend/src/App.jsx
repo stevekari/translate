@@ -9,13 +9,13 @@ import api from './api/axios';
 import Navbar from './components/Navbar';
 import MobileBottomNav from './components/MobileBottomNav';
 import Footer from './components/Footer';
-import PWAInstallPrompt from './components/PWAInstallPrompt';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { useIncomingCallNotifications } from './hooks/useIncomingCallNotifications';
 import IncomingCallPopup from './components/IncomingCallPopup';
 import TopNotificationToast from './components/TopNotificationToast';
 import WeatherModal from './components/WeatherModal';
 import ScrollToTopButton from './components/ScrollToTopButton';
+import PWAInstallBanner from './components/PWAInstallBanner';
 
 // Dynamic code splitting via React.lazy for high-performance chunking
 const Login = lazy(() => import('./pages/Login'));
@@ -129,9 +129,9 @@ export default function App() {
           </Suspense>
         </main>
         {isAuthenticated && !isChatOpen && <MobileBottomNav user={user} onLogout={logout} />}
+        <PWAInstallBanner />
         {!isChatOpen && <ScrollToTopButton />}
         {!isChatOpen && <Footer />}
-        {!isChatOpen && <PWAInstallPrompt />}
       </div>
     </LanguageProvider>
   );

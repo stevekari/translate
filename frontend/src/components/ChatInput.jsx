@@ -151,14 +151,30 @@ const ChatInput = forwardRef(function ChatInput({
 
   const stopTypingNow = useCallback(() => {
     if (onTyping) {
+      const wasTyping = isTypingRef.current;
       isTypingRef.current = false;
       lastTypingSentAtRef.current = 0;
-      onTyping(false);
       if (typingTimerRef.current) {
         clearTimeout(typingTimerRef.current);
         typingTimerRef.current = null;
       }
+      if (wasTyping) {
+        onTyping(false);
+      }
     }
+  }, [onTyping]);
+
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) {
+        clearTimeout(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
+      if (isTypingRef.current && onTyping) {
+        isTypingRef.current = false;
+        onTyping(false);
+      }
+    };
   }, [onTyping]);
 
   // Track recording elapsed timer

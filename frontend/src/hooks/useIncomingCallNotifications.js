@@ -8,6 +8,7 @@ import { getWsUrl } from '../utils/apiBaseUrl';
 import { setUserStatus, setUserStatuses, setTyping, clearTyping } from '../store/slices/presenceSlice';
 import { addMessage, updateMessage, markMessagesAsReadInConv, setConversations as setReduxConversations } from '../store/slices/chatSlice';
 import { callSounds } from '../utils/callSounds';
+import { getMessagePreview } from '../utils/messageContent';
 
 function bufferAndBroadcastCallSignal(signal) {
   if (!signal || !signal.callType || typeof window === 'undefined') return;
@@ -45,8 +46,103 @@ export function useIncomingCallNotifications(userId, onMessage) {
   const subscriptionsRef = useRef(new Map());
   const conversationsRef = useRef([]);
   const acceptedOrDismissedCallIdsRef = useRef(new Set());
+  const notifiedMessageIdsRef = useRef(new Set());
+  const notifiedFriendReqKeysRef = useRef(new Set());
+  const initialUnreadShownRef = useRef(false);
+  const typingExpiryTimersRef = useRef(new Map());
   const [incomingCall, setIncomingCall] = useState(null);
   const [conversations, setConversations] = useState([]);
+
+  const handleIncomingTypingFrame = useCallback(
+    (typingData) => {
+      if (!typingData || typingData.conversationId == null || typingData.userId == null) return;
+      if (String(typingData.userId) === String(userId)) return;
+
+      const convKey = String(typingData.conversationId);
+      const prevTimer = typingExpiryTimersRef.current.get(convKey);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+        typingExpiryTimersRef.current.delete(convKey);
+      }
+
+      dispatch(setTyping(typingData));
+
+      if (typingData.isTyping) {
+        const timer = setTimeout(() => {
+          typingExpiryTimersRef.current.delete(convKey);
+          dispatch(
+            clearTyping({
+              conversationId: convKey,
+              userId: typingData.userId,
+            })
+          );
+        }, 3500);
+        typingExpiryTimersRef.current.set(convKey, timer);
+      }
+    },
+    [dispatch, userId]
+  );
+
+  const emitIncomingMessageToast = useCallback(
+    (message, convListOverride = null) => {
+      if (typeof window === 'undefined' || !message || !message.conversationId) return;
+      if (String(message.senderId) === String(userId)) return;
+      if (
+        message.action === 'MESSAGE_EDIT' ||
+        message.action === 'MESSAGE_DELETE' ||
+        message.isDeleted
+      ) {
+        return;
+      }
+      if (typeof message.content === 'string' && message.content.includes('"type":"call"')) {
+        return;
+      }
+
+      const activePath = window.location?.pathname || '';
+      if (activePath === `/chat/${message.conversationId}`) {
+        return;
+      }
+
+      const dedupeKey = message.id
+        ? `msg-${message.id}`
+        : `msg-${message.conversationId}-${message.senderId}-${message.timestamp || ''}`;
+      if (notifiedMessageIdsRef.current.has(dedupeKey)) return;
+      notifiedMessageIdsRef.current.add(dedupeKey);
+      if (notifiedMessageIdsRef.current.size > 200) {
+        const oldest = notifiedMessageIdsRef.current.values().next().value;
+        notifiedMessageIdsRef.current.delete(oldest);
+      }
+
+      const list = convListOverride || conversationsRef.current || [];
+      const foundConv = list.find(
+        (c) => String(c.conversationId) === String(message.conversationId)
+      );
+      const otherUser = foundConv?.otherUser || null;
+      const senderName =
+        otherUser?.displayName ||
+        otherUser?.username ||
+        message.senderDisplayName ||
+        message.senderUsername ||
+        'New Message';
+      const preview = getMessagePreview(message.content) || 'Sent you a message';
+
+      const payload = {
+        type: 'NEW_MESSAGE',
+        messageId: message.id,
+        conversationId: message.conversationId,
+        senderId: message.senderId,
+        senderName,
+        senderUsername: otherUser?.username || message.senderUsername || '',
+        senderAvatarUrl: otherUser?.avatarUrl || message.senderAvatarUrl || null,
+        friend: otherUser,
+        message: preview,
+        timestamp: message.timestamp || new Date().toISOString(),
+      };
+
+      window.dispatchEvent(new CustomEvent('giochat-notification', { detail: payload }));
+    },
+    [userId]
+  );
 
   useEffect(() => {
     conversationsRef.current = conversations;
@@ -66,6 +162,71 @@ export function useIncomingCallNotifications(userId, onMessage) {
           const safeItems = Array.isArray(items) ? items : [];
           setConversations(safeItems);
           dispatch(setReduxConversations(safeItems));
+
+          // Surface waiting friend requests or unread messages at the middle top on mobile startup
+          if (!initialUnreadShownRef.current && typeof window !== 'undefined' && window.innerWidth <= 768) {
+            const pendingIncoming = safeItems.filter(
+              (c) =>
+                c.status === 'PENDING' &&
+                c.initiatorId != null &&
+                String(c.initiatorId) !== String(userId)
+            );
+            const unreadConvs = safeItems.filter(
+              (c) => c.status !== 'PENDING' && Number(c.unreadCount || 0) > 0
+            );
+
+            if (pendingIncoming.length > 0 && window.location?.pathname !== '/friends') {
+              initialUnreadShownRef.current = true;
+              const firstReq = pendingIncoming[0];
+              const sender = firstReq.otherUser || {};
+              const reqKey = `req-${firstReq.conversationId}-${firstReq.initiatorId}`;
+              notifiedFriendReqKeysRef.current.add(reqKey);
+              window.dispatchEvent(
+                new CustomEvent('giochat-notification', {
+                  detail: {
+                    type: 'FRIEND_REQUEST',
+                    conversationId: firstReq.conversationId,
+                    senderId: sender.id || firstReq.initiatorId,
+                    senderName: sender.displayName || sender.username || 'Friend Request',
+                    senderUsername: sender.username || '',
+                    senderAvatarUrl: sender.avatarUrl || null,
+                    silent: true,
+                    message:
+                      pendingIncoming.length > 1
+                        ? `sent a friend request (+${pendingIncoming.length - 1} more waiting)`
+                        : 'sent you a friend request',
+                  },
+                })
+              );
+            } else if (unreadConvs.length > 0) {
+              const latestUnread = unreadConvs[0];
+              if (window.location?.pathname !== `/chat/${latestUnread.conversationId}`) {
+                initialUnreadShownRef.current = true;
+                const sender = latestUnread.otherUser || {};
+                const totalUnread = unreadConvs.reduce(
+                  (sum, c) => sum + Number(c.unreadCount || 0),
+                  0
+                );
+                const preview = getMessagePreview(latestUnread.lastMessage) || 'Sent you a message';
+                window.dispatchEvent(
+                  new CustomEvent('giochat-notification', {
+                    detail: {
+                      type: 'NEW_MESSAGE',
+                      conversationId: latestUnread.conversationId,
+                      senderId: sender.id,
+                      senderName: sender.displayName || sender.username || 'New Message',
+                      senderUsername: sender.username || '',
+                      senderAvatarUrl: sender.avatarUrl || null,
+                      friend: latestUnread.otherUser || null,
+                      silent: true,
+                      unreadTotal: totalUnread,
+                      message: preview,
+                    },
+                  })
+                );
+              }
+            }
+          }
         }
       })
       .catch(() => {
@@ -90,8 +251,13 @@ export function useIncomingCallNotifications(userId, onMessage) {
           try {
             const signal = JSON.parse(frame.body);
             if (!signal.callType) {
+              if (signal.senderId != null) {
+                dispatch(clearTyping({ conversationId: convId, userId: signal.senderId }));
+              }
               if (signal.action === 'MESSAGE_EDIT' || signal.action === 'MESSAGE_DELETE') {
                 dispatch(updateMessage({ conversationId: convId, message: signal }));
+              } else if (signal.content) {
+                emitIncomingMessageToast(signal);
               }
               onMessageRef.current?.(signal);
               return;
@@ -167,9 +333,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
         const typingSub = client.subscribe(`/topic/conversation.${convId}.typing`, (frame) => {
           try {
             const typingData = JSON.parse(frame.body);
-            if (String(typingData.userId) !== String(userId)) {
-              dispatch(setTyping(typingData));
-            }
+            handleIncomingTypingFrame(typingData);
           } catch (err) {
             console.warn('Typing parse error', err);
           }
@@ -197,7 +361,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
         });
       });
     },
-    [userId, dispatch]
+    [userId, dispatch, handleIncomingTypingFrame, emitIncomingMessageToast]
   );
 
   // Stable single-connection lifecycle
@@ -263,10 +427,14 @@ export function useIncomingCallNotifications(userId, onMessage) {
           try {
             const message = JSON.parse(frame.body);
             if (message && message.conversationId) {
+              if (message.senderId != null) {
+                dispatch(clearTyping({ conversationId: String(message.conversationId), userId: message.senderId }));
+              }
               if (message.action === 'MESSAGE_EDIT' || message.action === 'MESSAGE_DELETE') {
                 dispatch(updateMessage({ conversationId: String(message.conversationId), message }));
               } else {
                 dispatch(addMessage({ conversationId: String(message.conversationId), message }));
+                emitIncomingMessageToast(message);
               }
               onMessageRef.current?.(message);
             }
@@ -280,8 +448,14 @@ export function useIncomingCallNotifications(userId, onMessage) {
           try {
             const notif = JSON.parse(frame.body);
             if (notif) {
+              if (notif.type === 'FRIEND_REQUEST' && notif.conversationId) {
+                const reqKey = `req-${notif.conversationId}-${notif.senderId || ''}`;
+                if (notifiedFriendReqKeysRef.current.has(reqKey)) {
+                  return;
+                }
+                notifiedFriendReqKeysRef.current.add(reqKey);
+              }
               window.dispatchEvent(new CustomEvent('giochat-notification', { detail: notif }));
-              window.dispatchEvent(new CustomEvent('tranchat-notification', { detail: notif }));
 
               // Instantly refresh conversations & friend requests on real-time request/acceptance
               if (notif.type === 'FRIEND_REQUEST' || notif.type === 'FRIEND_ACCEPT' || notif.type === 'FRIEND_DECLINE') {
@@ -302,11 +476,37 @@ export function useIncomingCallNotifications(userId, onMessage) {
         client.subscribe(`/topic/user.${userId}.conversations`, (frame) => {
           try {
             const data = JSON.parse(frame.body);
+            if (
+              data &&
+              data.action === 'FRIEND_REQUEST' &&
+              data.conversationId &&
+              String(data.initiatorId) !== String(userId)
+            ) {
+              const reqKey = `req-${data.conversationId}-${data.initiatorId || ''}`;
+              if (!notifiedFriendReqKeysRef.current.has(reqKey)) {
+                notifiedFriendReqKeysRef.current.add(reqKey);
+                const fromUser = data.fromUser || {};
+                window.dispatchEvent(
+                  new CustomEvent('giochat-notification', {
+                    detail: {
+                      type: 'FRIEND_REQUEST',
+                      conversationId: data.conversationId,
+                      senderId: fromUser.id || data.initiatorId,
+                      senderName: fromUser.displayName || fromUser.username || 'Friend Request',
+                      senderUsername: fromUser.username || '',
+                      senderAvatarUrl: fromUser.avatarUrl || null,
+                      message: `${fromUser.displayName || '@' + (fromUser.username || 'Someone')} sent you a friend request`,
+                    },
+                  })
+                );
+              }
+            }
             if (data && data.conversationId && data.content) {
               if (data.action === 'MESSAGE_EDIT' || data.action === 'MESSAGE_DELETE') {
                 dispatch(updateMessage({ conversationId: String(data.conversationId), message: data }));
               } else {
                 dispatch(addMessage({ conversationId: String(data.conversationId), message: data }));
+                emitIncomingMessageToast(data);
               }
               onMessageRef.current?.(data);
             }
@@ -326,9 +526,7 @@ export function useIncomingCallNotifications(userId, onMessage) {
         client.subscribe(`/topic/user.${userId}.typing`, (frame) => {
           try {
             const typingData = JSON.parse(frame.body);
-            if (String(typingData.userId) !== String(userId)) {
-              dispatch(setTyping(typingData));
-            }
+            handleIncomingTypingFrame(typingData);
           } catch (err) {
             console.warn('User typing update error', err);
           }
@@ -467,6 +665,12 @@ export function useIncomingCallNotifications(userId, onMessage) {
       if (typeof window !== 'undefined') {
         window.__giochatPublishCallSignal = null;
       }
+      typingExpiryTimersRef.current.forEach((timer) => {
+        try {
+          clearTimeout(timer);
+        } catch (_) {}
+      });
+      typingExpiryTimersRef.current.clear();
       subscriptionsRef.current.forEach((sub) => {
         try {
           sub.unsubscribe();

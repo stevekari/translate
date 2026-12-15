@@ -2,6 +2,8 @@ package com.stevechat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stevechat.config.DatabaseUrlEnvironmentPostProcessor;
+import com.stevechat.entity.User;
+import com.stevechat.repository.UserRepository;
 import com.stevechat.service.FirebaseTokenVerifierService;
 import com.stevechat.service.PasswordRecoveryService;
 import com.stevechat.service.SupabaseService;
@@ -33,6 +35,29 @@ class SupabaseConfigTest {
             FirebaseTokenVerifierService firebaseVerifier = ctx.getBean(FirebaseTokenVerifierService.class);
             assertNotNull(firebaseVerifier);
             assertNull(firebaseVerifier.verifyIdToken("invalid.token.value"));
+
+            // Verify 2-letter and email friend search via JPA UserRepository
+            UserRepository userRepo = ctx.getBean(UserRepository.class);
+            User searcher = userRepo.save(new User("searcher_one", "searcher@giostex.test", "hashedpw"));
+            User target = new User("san_antonio", "antonio.friend@giostex.test", "hashedpw");
+            target.setDisplayName("San Antonio");
+            User savedTarget = userRepo.save(target);
+
+            // 1. Two-letter search matches display name / username
+            assertTrue(userRepo.searchUsers(searcher.getId(), "sa").stream()
+                    .anyMatch(u -> u.getId().equals(savedTarget.getId())));
+            assertTrue(userRepo.searchUsers(searcher.getId(), "an").stream()
+                    .anyMatch(u -> u.getId().equals(savedTarget.getId())));
+
+            // 2. Email search (full email and partial email) matches friend
+            assertTrue(userRepo.searchUsers(searcher.getId(), "antonio.friend@giostex.test").stream()
+                    .anyMatch(u -> u.getId().equals(savedTarget.getId())));
+            assertTrue(userRepo.searchUsers(searcher.getId(), "antonio.friend@").stream()
+                    .anyMatch(u -> u.getId().equals(savedTarget.getId())));
+
+            // 3. Never returns the searching user themselves
+            assertFalse(userRepo.searchUsers(searcher.getId(), "searcher@giostex.test").stream()
+                    .anyMatch(u -> u.getId().equals(searcher.getId())));
         }
     }
 

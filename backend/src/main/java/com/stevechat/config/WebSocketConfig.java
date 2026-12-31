@@ -1,5 +1,6 @@
 package com.stevechat.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.lang.NonNull;
@@ -9,14 +10,27 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.socket.config.annotation.*;
 
+import java.util.Arrays;
+import java.util.List;
+
 @Configuration
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtChannelInterceptor jwtChannelInterceptor;
 
+    @Value("${app.allowed-origins:http://localhost:5173}")
+    private String allowedOrigins;
+
     public WebSocketConfig(JwtChannelInterceptor jwtChannelInterceptor) {
         this.jwtChannelInterceptor = jwtChannelInterceptor;
+    }
+
+    private List<String> allowedOriginList() {
+        return Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
     }
 
     @Bean
@@ -30,13 +44,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(@NonNull StompEndpointRegistry registry) {
-        // Dedicated RFC-6455 native WebSocket endpoint for fast cross-network / mobile signaling
+        // Keep WebSocket origins aligned with the HTTP CORS allowlist.
+        List<String> origins = allowedOriginList();
         registry.addEndpoint("/ws-native")
-                .setAllowedOriginPatterns("*");
+                .setAllowedOrigins(origins.toArray(String[]::new));
 
-        // SockJS endpoint (WebSocket + HTTP streaming/polling fallback across strict Wi-Fi/carrier firewalls)
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*")
+                .setAllowedOrigins(origins.toArray(String[]::new))
                 .withSockJS()
                 .setHeartbeatTime(15000)
                 .setDisconnectDelay(30000);

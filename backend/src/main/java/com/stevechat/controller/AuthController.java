@@ -27,7 +27,6 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping({"/auth", "/api/auth", "/api"})
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 public class AuthController {
 
     private final UserRepository userRepository;

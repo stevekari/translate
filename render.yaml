@@ -7,6 +7,10 @@ services:
     envVars:
       - key: PORT
         value: "10000"
+      - key: SPRING_PROFILES_ACTIVE
+        value: "prod"
+      - key: APP_ALLOWED_ORIGINS
+        value: "https://giostex.com,https://www.giostex.com,https://giochat-7ff08.web.app,https://giochat-7ff08.firebaseapp.com"
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET

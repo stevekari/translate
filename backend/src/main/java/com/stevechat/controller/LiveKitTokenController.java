@@ -26,7 +26,6 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping({"/api/livekit", "/livekit"})
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 public class LiveKitTokenController {
 
     private final ObjectMapper objectMapper;

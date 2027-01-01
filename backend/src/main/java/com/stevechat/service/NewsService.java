@@ -189,6 +189,7 @@ public class NewsService {
                 String link = getElementText(item, "link");
                 String pubDateStr = getElementText(item, "pubDate");
                 String desc = getElementText(item, "description");
+                String imageUrl = extractImageUrl(item, desc);
                 String source = decodeHtmlEntities(getElementText(item, "source"));
 
                 // Parse source from title if source tag is missing (Google news formats: "Headline - Source Name")
@@ -227,7 +228,7 @@ public class NewsService {
                         countryCode,
                         pubDateStr,
                         timeAgo,
-                        null,
+                        imageUrl,
                         likes,
                         reposts
                 ));
@@ -244,6 +245,37 @@ public class NewsService {
             return nl.item(0).getTextContent();
         }
         return "";
+    }
+
+    /** Extract a publisher-provided thumbnail from common RSS media/enclosure fields. */
+    private String extractImageUrl(Element item, String description) {
+        String[] preferredTags = {"media:content", "media:thumbnail", "enclosure"};
+        for (String tag : preferredTags) {
+            NodeList nodes = item.getElementsByTagName(tag);
+            for (int i = 0; i < nodes.getLength(); i++) {
+                if (nodes.item(i) instanceof Element media) {
+                    String candidate = media.getAttribute("url");
+                    if (isSafeImageUrl(candidate)) return candidate.trim();
+                }
+            }
+        }
+        if (description != null && !description.isBlank()) {
+            Matcher matcher = Pattern.compile("(?i)<img\\\\b[^>]*?src\\\\s*=\\\\s*['\\\\\"]([^'\\\\\"]+)['\\\\\"]").matcher(description);
+            if (matcher.find() && isSafeImageUrl(matcher.group(1))) return matcher.group(1).trim();
+        }
+        return null;
+    }
+
+    private boolean isSafeImageUrl(String value) {
+        if (value == null || value.isBlank()) return false;
+        try {
+            URI uri = URI.create(value.trim());
+            String scheme = uri.getScheme();
+            return uri.isAbsolute() && uri.getHost() != null
+                    && ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme));
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 
     private static final Pattern LI_PATTERN = Pattern.compile("<li[^>]*>(.*?)</li>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);

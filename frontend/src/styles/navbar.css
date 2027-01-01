@@ -25,7 +25,8 @@
     align-items: center;
     gap: 12px;
     justify-self: start;
-    max-width: 300px;
+    max-width: 520px;
+    min-width: 0;
 }
 
 .fb-brand {
@@ -670,6 +671,7 @@
         align-items: center;
         gap: 12px;
         flex: 0 0 auto;
+        max-width: none;
     }
 
     .fb-brand {

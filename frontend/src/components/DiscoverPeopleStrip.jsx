@@ -34,6 +34,7 @@ export default function DiscoverPeopleStrip({
   const [people, setPeople] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyIds, setBusyIds] = useState({});
+  const [rotationOffset, setRotationOffset] = useState(0);
   const [dismissedIds, setDismissedIds] = useState(() => {
     try {
       const raw = sessionStorage.getItem('gio_dismissed_discover_ids');
@@ -76,6 +77,15 @@ export default function DiscoverPeopleStrip({
   useEffect(() => {
     loadDiscoverPeople();
   }, [loadDiscoverPeople]);
+
+  useEffect(() => {
+    if (variant !== 'sidebar') return undefined;
+    const refreshTimer = setInterval(() => {
+      setRotationOffset((offset) => offset + 2);
+      loadDiscoverPeople();
+    }, 5 * 60 * 1000);
+    return () => clearInterval(refreshTimer);
+  }, [loadDiscoverPeople, variant]);
 
   // Listen for brand-new registrations in real time + friendship changes
   useEffect(() => {
@@ -258,6 +268,87 @@ export default function DiscoverPeopleStrip({
 
   if (autoHideOnBrowse && stripDismissed) {
     return null;
+  }
+
+  if (variant === 'sidebar') {
+    const suggestionCount = Math.min(2, visiblePeople.length);
+    const suggestions = Array.from({ length: suggestionCount }, (_, index) => {
+      return visiblePeople[(rotationOffset + index) % visiblePeople.length];
+    });
+
+    return (
+      <section className="gio-discover-sidebar" aria-label="New people to connect with">
+        <div className="gio-discover-sidebar-header">
+          <div>
+            <h3>New people</h3>
+            <p>Fresh suggestions · rotates every 5 min</p>
+          </div>
+          <i className="fa-solid fa-user-plus" aria-hidden="true" />
+        </div>
+        <div className="gio-discover-sidebar-list">
+          {suggestions.map((person) => {
+            const pid = person.id || person.userId;
+            const name = person.displayName || person.username || 'Member';
+            const relationship = person.relationshipStatus || 'NONE';
+            const isBusy = Boolean(busyIds[pid]);
+
+            return (
+              <article className="gio-discover-sidebar-person" key={pid}>
+                <button
+                  type="button"
+                  className="gio-discover-sidebar-profile"
+                  onClick={() => handleOpenProfile(person)}
+                  aria-label={`View ${name}'s profile`}
+                >
+                  <img
+                    src={resolveAvatarUrl(person.avatarUrl, name)}
+                    alt=""
+                    onError={(e) => handleAvatarError(e, name)}
+                  />
+                  <span className="gio-discover-sidebar-identity">
+                    <strong>{name}</strong>
+                    <small>@{person.username}</small>
+                  </span>
+                  {person.newMember && <span className="gio-discover-sidebar-new">NEW</span>}
+                </button>
+                {relationship === 'NONE' && (
+                  <button
+                    type="button"
+                    className="gio-discover-sidebar-add"
+                    disabled={isBusy}
+                    onClick={(e) => handleAddFriend(e, person)}
+                    aria-label={`Send friend request to ${name}`}
+                  >
+                    <i className={`fa-solid ${isBusy ? 'fa-spinner fa-spin' : 'fa-user-plus'}`} />
+                  </button>
+                )}
+                {relationship === 'PENDING_SENT' && (
+                  <span className="gio-discover-sidebar-status">Requested</span>
+                )}
+                {relationship === 'PENDING_RECEIVED' && (
+                  <button
+                    type="button"
+                    className="gio-discover-sidebar-add"
+                    disabled={isBusy}
+                    onClick={(e) => handleConfirmIncoming(e, person)}
+                    aria-label={`Accept friend request from ${name}`}
+                  >
+                    <i className={`fa-solid ${isBusy ? 'fa-spinner fa-spin' : 'fa-check'}`} />
+                  </button>
+                )}
+              </article>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className="gio-discover-sidebar-see-all"
+          onClick={() => navigate('/friends?tab=discover')}
+        >
+          Explore people <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+        </button>
+      </section>
+    );
   }
 
   // Compact dropdown / quick list inside search focus

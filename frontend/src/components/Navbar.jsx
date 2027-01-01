@@ -9,6 +9,7 @@ import { resolveAvatarUrl, handleAvatarError } from '../utils/avatarUrl';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { setMyStatus } from '../store/slices/presenceSlice';
 import MobileMenuModal from './MobileMenuModal';
+import GlobalSearchBar from './GlobalSearchBar';
 
 const GlobalCommunityModal = lazy(() => import('./GlobalCommunityModal'));
 const LiveScoresModal = lazy(() => import('./LiveScoresModal'));
@@ -24,6 +25,7 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
   const [gioAiOpen, setGioAiOpen] = useState(false);
   const [voiceTranslateOpen, setVoiceTranslateOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -129,6 +131,30 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
           <Link to="/home" className="fb-brand" title="GioStex Home">
             <img className="fb-logo" src={chatImg} alt="GioStex" />
           </Link>
+          {user && (
+            <GlobalSearchBar
+              user={user}
+              weather={weatherCtx?.weather}
+              formatTemp={weatherCtx?.formatTemp}
+              mobileOpen={mobileSearchOpen}
+              onCloseMobile={() => setMobileSearchOpen(false)}
+              onOpenWeather={() => weatherCtx?.openWeatherModal?.()}
+              onOpenLiveScores={(query) => {
+                setLiveScoresOpen(true);
+              }}
+              onOpenGioAi={(query) => setGioAiOpen(true)}
+              onOpenGlobalCommunity={() => setCommunityModalOpen(true)}
+              onOpenVoiceTranslate={() => setVoiceTranslateOpen(true)}
+              onOpenQR={() => setQrModalOpen(true)}
+              onSelectUserProfile={(person) => {
+                window.dispatchEvent(
+                  new CustomEvent('giochat-open-user-profile', {
+                    detail: { user: person },
+                  })
+                );
+              }}
+            />
+          )}
         </div>
 
         {/* Center: Simple Navigation Tabs */}
@@ -193,6 +219,18 @@ export default function Navbar({ user, onLogout, isChatOpen }) {
 
         {/* Right: 1-Click Install + Profile + Logout */}
         <div className="fb-nav-right">
+          {user && (
+            <button
+              type="button"
+              className="fb-circle-btn fb-mobile-search-btn"
+              onClick={() => setMobileSearchOpen((open) => !open)}
+              title="Search friends and news"
+              aria-label="Search friends and news"
+              aria-expanded={mobileSearchOpen}
+            >
+              <i className="fa-solid fa-magnifying-glass" />
+            </button>
+          )}
           {!isInstalled && (
             <button
               type="button"

@@ -4,47 +4,60 @@
 
 /* 1. Friends Page Top Tabs (All Friends / Requests / Sent) */
 .fb-requests-nav-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
-  gap: 3px;
-  margin-bottom: 10px;
+  gap: 5px;
+  margin-bottom: 12px;
   background: var(--surface-hi, rgba(255, 255, 255, 0.05));
   border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-  border-radius: 12px;
-  padding: 3px;
+  border-radius: 14px;
+  padding: 6px;
   width: 100%;
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .fb-req-tab-btn {
-  flex: 1 1 0;
+  position: relative;
+  flex: none;
   min-width: 0;
+  min-height: 44px;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 6px 4px;
+  gap: 3px;
+  padding: 7px 3px;
   background: transparent;
   border: none;
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--text-muted, #94a3b8);
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.15;
   cursor: pointer;
   transition: all 0.15s ease;
-  white-space: nowrap;
-  overflow: hidden;
+  white-space: normal;
+  overflow: visible;
   box-sizing: border-box;
+  text-align: center;
 }
 
 .fb-req-tab-btn span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  text-align: center;
+}
+
+.fb-req-tab-btn i {
+  font-size: 0.9rem;
+  line-height: 1;
 }
 
 .fb-req-tab-btn:hover {
@@ -59,6 +72,9 @@
 }
 
 .fb-badge-alert {
+  position: absolute;
+  top: 4px;
+  right: 4px;
   background: #ef4444;
   color: #ffffff;
   font-size: 0.72rem;
@@ -72,6 +88,34 @@
 .fb-req-tab-btn.active .fb-badge-alert {
   background: #ffffff;
   color: #1877f2;
+}
+
+@media (max-width: 640px) {
+  .fb-requests-nav-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .fb-req-tab-btn {
+    min-height: 48px;
+    padding: 8px 5px;
+    font-size: 0.78rem;
+  }
+
+  .fb-req-tab-btn i {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .fb-requests-nav-tabs {
+    padding: 5px;
+  }
+
+  .fb-req-tab-btn {
+    padding-inline: 3px;
+    font-size: 0.74rem;
+  }
 }
 
 /* 2. Facebook Friend Request Cards */

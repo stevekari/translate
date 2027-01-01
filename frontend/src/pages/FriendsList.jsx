@@ -520,6 +520,14 @@ export default function FriendsList() {
           </button>
         </div>
 
+        {friendTab !== 'discover' && (
+          <DiscoverPeopleStrip
+            currentUser={user}
+            variant="sidebar"
+            onSelectProfile={(person) => setSelectedProfileUser(person)}
+          />
+        )}
+
         {/* Facebook Messenger Horizontal Friends / Active Strip */}
         {(friendTab === 'chats' || friendTab === 'all') && messengerRailFriends.length > 0 && (
           <div className="messenger-active-rail-wrap">

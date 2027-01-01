@@ -260,7 +260,7 @@ public class NewsService {
             }
         }
         if (description != null && !description.isBlank()) {
-            Matcher matcher = Pattern.compile("(?i)<img\\\\b[^>]*?src\\\\s*=\\\\s*['\\\\\"]([^'\\\\\"]+)['\\\\\"]").matcher(description);
+            Matcher matcher = Pattern.compile("(?i)<img\\b[^>]*?src\\s*=\\s*['\"]([^'\"]+)['\"]").matcher(description);
             if (matcher.find() && isSafeImageUrl(matcher.group(1))) return matcher.group(1).trim();
         }
         return null;

@@ -38,6 +38,7 @@ export default function NewsCardThumbnail({
         alt={alt}
         loading={eager ? 'eager' : 'lazy'}
         decoding="async"
+        fetchPriority={eager ? 'high' : 'auto'}
         referrerPolicy="no-referrer"
         className={`gio-news-thumb-img ${status === 'loaded' ? 'is-loaded' : 'is-loading'}`}
         onLoad={() => setStatus('loaded')}

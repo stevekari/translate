@@ -753,23 +753,43 @@ export async function getLiveNews(category = 'all', country = 'ALL', forceRefres
   const cacheKey = `gio_news_v5_${country}_${category}`;
   const isEditorialTab = category === 'Community' || category === 'Update';
 
-  if (!forceRefresh) {
-    try {
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (
-          Date.now() - parsed.timestamp < 90 * 1000 &&
-          Array.isArray(parsed.articles) &&
-          parsed.articles.length > 0 &&
-          (isEditorialTab || parsed.articles.some((a) => Boolean(a.imageUrl)))
-        ) {
-          const sanitized = parsed.articles.map(sanitizeArticle);
-          rememberArticlesInSession(sanitized);
-          return sanitized;
-        }
+  let cachedArticles = null;
+  try {
+    const cached =
+      sessionStorage.getItem(cacheKey) ||
+      localStorage.getItem(cacheKey);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (
+        Array.isArray(parsed.articles) &&
+        parsed.articles.length > 0 &&
+        (isEditorialTab || parsed.articles.some((a) => Boolean(a.imageUrl)))
+      ) {
+        cachedArticles = parsed.articles.map(sanitizeArticle);
       }
-    } catch {}
+    }
+  } catch {}
+
+  if (cachedArticles && !forceRefresh) {
+    rememberArticlesInSession(cachedArticles);
+  }
+
+  if (!forceRefresh && cachedArticles) {
+    try {
+      const cachedRaw =
+        sessionStorage.getItem(cacheKey) ||
+        localStorage.getItem(cacheKey);
+      const cachedAge = cachedRaw ? Date.now() - (JSON.parse(cachedRaw).timestamp || 0) : Infinity;
+      if (cachedAge < 10 * 60 * 1000) {
+        return cachedArticles;
+      }
+      setTimeout(() => {
+        getLiveNews(category, country, true).catch(() => {});
+      }, 0);
+      return cachedArticles;
+    } catch {
+      return cachedArticles;
+    }
   }
 
   // 1. Query Spring Boot backend (/api/news)
@@ -777,11 +797,15 @@ export async function getLiveNews(category = 'all', country = 'ALL', forceRefres
   try {
     const res = await api.get('/api/news', {
       params: { country, category, forceRefresh },
-      timeout: 5500,
+      timeout: 3500,
     });
     if (res.data && Array.isArray(res.data) && res.data.length > 0) {
       backendArticles = res.data.map(sanitizeArticle);
       saveLocalCachedEditorial(backendArticles);
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), articles: backendArticles }));
+        localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), articles: backendArticles }));
+      } catch {}
     }
   } catch (backendErr) {
     console.warn('Backend /api/news unavailable, using live client News APIs:', backendErr?.message);
@@ -794,6 +818,7 @@ export async function getLiveNews(category = 'all', country = 'ALL', forceRefres
     rememberArticlesInSession(backendArticles);
     try {
       sessionStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), articles: backendArticles }));
+      localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), articles: backendArticles }));
     } catch {}
     return backendArticles;
   }
@@ -808,6 +833,7 @@ export async function getLiveNews(category = 'all', country = 'ALL', forceRefres
     if (merged.some((a) => Boolean(a.imageUrl))) {
       try {
         sessionStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), articles: merged }));
+        localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), articles: merged }));
       } catch {}
     }
     return merged;
@@ -950,6 +976,15 @@ export function clearNewsSessionCache() {
       }
     }
     keysToDelete.forEach((k) => sessionStorage.removeItem(k));
+
+    const localKeysToDelete = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('gio_news_v')) {
+        localKeysToDelete.push(k);
+      }
+    }
+    localKeysToDelete.forEach((k) => localStorage.removeItem(k));
   } catch {}
 }
 

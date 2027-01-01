@@ -56,7 +56,7 @@ public class NewsService {
     private final Map<String, CachedResult> cache = new ConcurrentHashMap<>();
     private final Map<String, NewsArticleDto> liveSlugCache = new ConcurrentHashMap<>();
     private final Map<String, String> ogImageCache = new ConcurrentHashMap<>();
-    private static final long CACHE_TTL_MS = 90 * 1000; // 90 seconds live cache
+    private static final long CACHE_TTL_MS = 10 * 60 * 1000;
 
     public NewsService() {
         this(null);
@@ -75,7 +75,10 @@ public class NewsService {
     public synchronized void ensureSeededArticles() {
         if (newsRepository == null) return;
         try {
-            if (newsRepository.count() > 0) return;
+            if (newsRepository.count() > 0) {
+                CompletableFuture.runAsync(() -> getLiveNews("ALL", "all", true));
+                return;
+            }
 
             LocalDateTime now = LocalDateTime.now();
 
@@ -150,6 +153,7 @@ public class NewsService {
         } catch (Exception e) {
             log.warn("Could not seed initial news articles: {}", e.getMessage());
         }
+        CompletableFuture.runAsync(() -> getLiveNews("ALL", "all", true));
     }
 
     public static String slugify(String raw) {
@@ -432,12 +436,15 @@ public class NewsService {
         }
 
         List<List<NewsArticleDto>> results = new ArrayList<>();
+        try {
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+                    .get(3000, TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {}
         for (CompletableFuture<List<NewsArticleDto>> f : futures) {
+            if (!f.isDone()) continue;
             try {
-                List<NewsArticleDto> list = f.get(4500, TimeUnit.MILLISECONDS);
-                if (list != null && !list.isEmpty()) {
-                    results.add(list);
-                }
+                List<NewsArticleDto> list = f.getNow(Collections.emptyList());
+                if (list != null && !list.isEmpty()) results.add(list);
             } catch (Exception ignored) {}
         }
 
@@ -458,27 +465,6 @@ public class NewsService {
                         interleaved.add(art);
                     }
                 }
-            }
-        }
-
-        // Enrich up to 4 top articles missing inline RSS images by extracting real OpenGraph (og:image)
-        List<NewsArticleDto> missingPhotoTop = interleaved.stream()
-                .filter(a -> (a.getImageUrl() == null || a.getImageUrl().isBlank()) && a.getUrl() != null && a.getUrl().startsWith("http"))
-                .limit(4)
-                .toList();
-        if (!missingPhotoTop.isEmpty()) {
-            List<CompletableFuture<Void>> ogFutures = missingPhotoTop.stream()
-                    .map(art -> CompletableFuture.runAsync(() -> {
-                        String og = resolveOpenGraphImage(art.getUrl());
-                        if (og != null && !og.isBlank()) {
-                            art.setImageUrl(upgradeImageResolution(og));
-                        }
-                    }))
-                    .toList();
-            for (CompletableFuture<Void> f : ogFutures) {
-                try {
-                    f.get(2200, TimeUnit.MILLISECONDS);
-                } catch (Exception ignored) {}
             }
         }
 

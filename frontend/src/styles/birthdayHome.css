@@ -818,32 +818,35 @@
   font-weight: 700;
 }
 
-/* 4. NEWS AND POLLS 2-Card Grid */
+/* 4. News and Polls feed */
 .bday-news-polls-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: 1fr;
+  gap: 14px;
 }
 
 .bday-news-mini-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 14px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .bday-news-mini-card:hover {
   transform: translateY(-2px);
   border-color: var(--accent);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
 }
 
 .bday-news-thumb-wrap {
   position: relative;
-  height: 112px;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
   overflow: hidden;
 }
 
@@ -2176,12 +2179,13 @@
   }
 
   .bday-news-polls-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    grid-template-columns: 1fr;
+    gap: 12px;
   }
 
   .bday-news-thumb-wrap {
-    height: 92px;
+    aspect-ratio: 16 / 9;
+    height: auto;
   }
 
   .bday-news-mini-title,

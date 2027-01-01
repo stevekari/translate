@@ -27,7 +27,6 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping({"/auth", "/api/auth", "/api"})
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 public class AuthController {
 
     private final UserRepository userRepository;
@@ -420,11 +419,25 @@ public class AuthController {
 
     @PostMapping({"/google", "/auth/google", "/login/google"})
     public ResponseEntity<?> googleAuth(@RequestBody GoogleAuthRequest request) {
-        if (request.getEmail() == null || request.getEmail().trim().isBlank()) {
-            return ResponseEntity.badRequest().body("Email is required for Google authentication");
+        // Never trust an email, display name, or avatar supplied by the browser.
+        // Verify the Firebase ID token and derive all identity fields from its signed claims.
+        Claims verifiedClaims = firebaseTokenVerifierService.verifyIdToken(request != null ? request.getIdToken() : null);
+        if (verifiedClaims == null) {
+            return ResponseEntity.status(401).body("Invalid or expired Google/Firebase identity token");
         }
 
-        String email = request.getEmail().trim().toLowerCase();
+        String verifiedEmail = verifiedClaims.get("email", String.class);
+        Boolean emailVerified = verifiedClaims.get("email_verified", Boolean.class);
+        if (verifiedEmail == null || verifiedEmail.isBlank() || !Boolean.TRUE.equals(emailVerified)) {
+            return ResponseEntity.status(401).body("A verified Google email address is required");
+        }
+
+        request.setEmail(verifiedEmail);
+        request.setDisplayName(verifiedClaims.get("name", String.class));
+        request.setPhotoUrl(verifiedClaims.get("picture", String.class));
+        request.setFirebaseUid(verifiedClaims.getSubject());
+
+        String email = verifiedEmail.trim().toLowerCase();
         User user = userRepository.findByEmail(email).orElse(null);
 
         boolean wasDeleted = false;

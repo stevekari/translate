@@ -43,8 +43,10 @@ export function getApiBaseUrl() {
     return 'https://giochat-nd1e.onrender.com';
   }
 
-  // 4. Production Web / PWA: Use the same origin that served the app
-  return origin;
+  // 4. Production web / PWA on Firebase or a custom domain.
+  // The backend remains a separate Render service; never send API or WebSocket
+  // traffic to the static Firebase Hosting origin.
+  return 'https://giochat-nd1e.onrender.com';
 }
 
 export function getWsUrl() {

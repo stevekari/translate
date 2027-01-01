@@ -30,7 +30,6 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 public class CallController {
 
     private static final Logger log = LoggerFactory.getLogger(CallController.class);

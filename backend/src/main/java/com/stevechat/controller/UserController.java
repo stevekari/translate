@@ -105,7 +105,78 @@ public class UserController {
 
         return userRepository.findAllById(acceptedFriendIds)
                 .stream()
-                .map(UserDto::new)
+                .map(UserDto::forAcceptedFriend)
+                .toList();
+    }
+
+    /**
+     * Open People Directory (Facebook "People You May Know" / Telegram "New Members on GioStex").
+     * Lists registered users (newest first) with public profile summary (name, @username, bio, language,
+     * joined date, mutual friends count, and relationship status) while keeping email & birthDate private.
+     */
+    @GetMapping("/discover")
+    public List<UserDto> discoverRegisteredUsers(
+            @RequestParam(required = false, defaultValue = "false") boolean includeFriends,
+            @RequestParam(required = false, defaultValue = "40") int limit,
+            Authentication auth) {
+        User me = currentUser(auth);
+        Long myId = me.getId();
+
+        List<Conversation> myConvs = conversationRepository.findByUserAIdOrUserBId(myId, myId);
+        Map<Long, Conversation> convByUserId = new HashMap<>();
+        java.util.Set<Long> myAcceptedFriends = new java.util.HashSet<>();
+
+        for (Conversation c : myConvs) {
+            if (c == null) continue;
+            Long otherId = myId.equals(c.getUserAId()) ? c.getUserBId() : c.getUserAId();
+            if (otherId == null || otherId.equals(myId)) continue;
+            Conversation existing = convByUserId.get(otherId);
+            if (existing == null || (!"ACCEPTED".equalsIgnoreCase(existing.getStatus()) && "ACCEPTED".equalsIgnoreCase(c.getStatus()))) {
+                convByUserId.put(otherId, c);
+            }
+            if ("ACCEPTED".equalsIgnoreCase(c.getStatus())) {
+                myAcceptedFriends.add(otherId);
+            }
+        }
+
+        java.time.LocalDateTime sevenDaysAgo = java.time.LocalDateTime.now().minusDays(7);
+        int safeLimit = Math.max(1, Math.min(limit, 80));
+
+        return userRepository.findByIdNot(myId).stream()
+                .filter(u -> u != null
+                        && !blockedUserRepository.existsByBlockerIdAndBlockedId(myId, u.getId())
+                        && !blockedUserRepository.existsByBlockerIdAndBlockedId(u.getId(), myId))
+                .filter(u -> includeFriends || !myAcceptedFriends.contains(u.getId()))
+                .sorted((a, b) -> {
+                    java.time.LocalDateTime ca = a.getCreatedAt() != null ? a.getCreatedAt() : java.time.LocalDateTime.MIN;
+                    java.time.LocalDateTime cb = b.getCreatedAt() != null ? b.getCreatedAt() : java.time.LocalDateTime.MIN;
+                    return cb.compareTo(ca);
+                })
+                .limit(safeLimit)
+                .map(u -> {
+                    boolean isFriend = myAcceptedFriends.contains(u.getId());
+                    UserDto dto = isFriend ? UserDto.forAcceptedFriend(u) : UserDto.forPublic(u);
+
+                    Conversation rel = convByUserId.get(u.getId());
+                    if (rel == null || "DECLINED".equalsIgnoreCase(rel.getStatus())) {
+                        dto.setRelationshipStatus("NONE");
+                    } else if ("ACCEPTED".equalsIgnoreCase(rel.getStatus())) {
+                        dto.setRelationshipStatus("ACCEPTED");
+                        dto.setConversationId(rel.getId());
+                    } else if ("PENDING".equalsIgnoreCase(rel.getStatus())) {
+                        boolean sentByMe = rel.getInitiatorId() != null && rel.getInitiatorId().equals(myId);
+                        dto.setRelationshipStatus(sentByMe ? "PENDING_SENT" : "PENDING_RECEIVED");
+                        dto.setConversationId(rel.getId());
+                    } else {
+                        dto.setRelationshipStatus("NONE");
+                    }
+
+                    java.util.Set<Long> theirFriends = getAcceptedFriendIds(u.getId());
+                    theirFriends.retainAll(myAcceptedFriends);
+                    dto.setMutualFriendsCount(theirFriends.size());
+                    dto.setNewMember(u.getCreatedAt() != null && u.getCreatedAt().isAfter(sevenDaysAgo));
+                    return dto;
+                })
                 .toList();
     }
 
@@ -120,10 +191,13 @@ public class UserController {
             return List.of();
         }
         final String qLower = trimmed.toLowerCase();
+        final java.util.Set<Long> myAcceptedFriends = getAcceptedFriendIds(me.getId());
         return userRepository.searchUsers(me.getId(), trimmed)
                 .stream()
                 .sorted((a, b) -> Integer.compare(rankSearchMatch(a, qLower), rankSearchMatch(b, qLower)))
-                .map(UserDto::new)
+                .map(u -> myAcceptedFriends.contains(u.getId())
+                        ? UserDto.forAcceptedFriend(u)
+                        : UserDto.forPublic(u))
                 .limit(30)
                 .toList();
     }
@@ -200,9 +274,17 @@ public class UserController {
     }
 
     @GetMapping("/{id}/profile")
-    public ResponseEntity<UserDto> getUserProfile(@PathVariable Long id) {
+    public ResponseEntity<UserDto> getUserProfile(@PathVariable Long id, Authentication auth) {
+        boolean canSeeBirthday = false;
+        if (auth != null && auth.getName() != null) {
+            User viewer = userRepository.findByUsername(auth.getName()).orElse(null);
+            if (viewer != null) {
+                canSeeBirthday = viewer.getId().equals(id) || getAcceptedFriendIds(viewer.getId()).contains(id);
+            }
+        }
+        final boolean includeBirthday = canSeeBirthday;
         return userRepository.findById(id)
-                .map(UserDto::new)
+                .map(u -> new UserDto(u, false, includeBirthday))
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -228,14 +310,40 @@ public class UserController {
         java.util.Set<Long> myFriends = getAcceptedFriendIds(me.getId());
         if (myFriends.isEmpty()) return List.of();
         if (me.getId().equals(id)) {
-            return userRepository.findAllById(myFriends).stream().map(UserDto::new).toList();
+            return userRepository.findAllById(myFriends).stream().map(UserDto::forAcceptedFriend).toList();
         }
         java.util.Set<Long> theirFriends = getAcceptedFriendIds(id);
         myFriends.retainAll(theirFriends);
         myFriends.remove(me.getId());
         myFriends.remove(id);
         if (myFriends.isEmpty()) return List.of();
-        return userRepository.findAllById(myFriends).stream().map(UserDto::new).toList();
+        return userRepository.findAllById(myFriends).stream().map(UserDto::forAcceptedFriend).toList();
+    }
+
+    private long daysUntilNextBirthday(String birthDateStr, java.time.LocalDate today) {
+        if (birthDateStr == null || birthDateStr.length() < 10) return -1;
+        try {
+            java.time.LocalDate dob = java.time.LocalDate.parse(birthDateStr.substring(0, 10));
+            int month = dob.getMonthValue();
+            int day = dob.getDayOfMonth();
+            java.time.LocalDate nextBday;
+            try {
+                nextBday = java.time.LocalDate.of(today.getYear(), month, day);
+            } catch (java.time.DateTimeException leapEx) {
+                nextBday = java.time.LocalDate.of(today.getYear(), 2, 28);
+            }
+            if (nextBday.isBefore(today)) {
+                int nextYr = today.getYear() + 1;
+                try {
+                    nextBday = java.time.LocalDate.of(nextYr, month, day);
+                } catch (java.time.DateTimeException leapEx) {
+                    nextBday = java.time.LocalDate.of(nextYr, 2, 28);
+                }
+            }
+            return java.time.temporal.ChronoUnit.DAYS.between(today, nextBday);
+        } catch (Exception ignored) {
+            return -1;
+        }
     }
 
     @GetMapping("/birthdays")
@@ -245,21 +353,9 @@ public class UserController {
         if (myFriends.isEmpty()) return List.of();
         java.time.LocalDate today = java.time.LocalDate.now();
         return userRepository.findAllById(myFriends).stream()
-                .filter(u -> {
-                    if (u.getBirthDate() == null || u.getBirthDate().length() < 10) return false;
-                    try {
-                        java.time.LocalDate dob = java.time.LocalDate.parse(u.getBirthDate().substring(0, 10));
-                        java.time.LocalDate nextBday = dob.withYear(today.getYear());
-                        if (nextBday.isBefore(today)) {
-                            nextBday = nextBday.plusYears(1);
-                        }
-                        long daysUntil = java.time.temporal.ChronoUnit.DAYS.between(today, nextBday);
-                        return daysUntil >= 0 && daysUntil <= 30;
-                    } catch (Exception ignored) {
-                        return false;
-                    }
-                })
-                .map(UserDto::new)
+                .filter(u -> daysUntilNextBirthday(u.getBirthDate(), today) >= 0)
+                .sorted(java.util.Comparator.comparingLong(u -> daysUntilNextBirthday(u.getBirthDate(), today)))
+                .map(UserDto::forAcceptedFriend)
                 .toList();
     }
 

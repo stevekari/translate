@@ -47,7 +47,6 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/mint-call-token') ||
     url.pathname.startsWith('/media/') ||
     url.pathname.startsWith('/translate') ||
-    url.pathname.startsWith('/news') ||
     url.pathname.startsWith('/ai')
   ) {
     return;

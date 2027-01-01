@@ -222,8 +222,9 @@ export default function UserProfileModal({ user, userId, onClose, onStartCall })
       return dateStr;
     }
   };
-  const birthdayDisplay = formatBirthdayDisplay(profile?.birthDate);
-  const birthdayIsToday = isBirthdayToday(profile);
+  const canSeeBirthday = relationship.status === 'SELF' || relationship.status === 'ACCEPTED';
+  const birthdayDisplay = canSeeBirthday ? formatBirthdayDisplay(profile?.birthDate) : null;
+  const birthdayIsToday = canSeeBirthday ? isBirthdayToday(profile) : false;
 
   const isVideoPost = (post) =>
     post?.mediaType === 'video' || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(post?.mediaUrl || '');

@@ -17,8 +17,12 @@ import UserProfileModal from '../components/UserProfileModal';
 import WhatsAppDeleteModal from '../components/WhatsAppDeleteModal';
 import LiveScoresModal from '../components/LiveScoresModal';
 import HomeNewsFeed from '../components/HomeNewsFeed';
+import NewsCard from '../components/NewsCard';
+import NewsReaderModal from '../components/NewsReaderModal';
+import DiscoverPeopleStrip from '../components/DiscoverPeopleStrip';
 import LanguagePickerModal from '../components/LanguagePickerModal';
 import StoriesReelsTray from '../components/StoriesReelsTray';
+import BirthdayHomeSection from '../components/BirthdayHomeSection';
 import CreateReelModal from '../components/CreateReelModal';
 import InstagramReelsViewer from '../components/InstagramReelsViewer';
 import { getActiveReels, fetchRealReels, saveNewReel, toggleLikeReel, getWatchedReelIds, getFavoriteReels, toggleFavoriteReel, isReelPost } from '../utils/reelsData';
@@ -36,7 +40,7 @@ export default function CommunityHome({ user }) {
   const { weather, formatTemp, openWeatherModal, tWeather } = useWeather();
 
   const [posts, setPosts] = useState([]);
-  const [liveNews, setLiveNews] = useState(FALLBACK_NEWS);
+  const [liveNews, setLiveNews] = useState([]);
   const hasLoadedLiveNewsRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [newsLoading, setNewsLoading] = useState(false);
@@ -97,9 +101,17 @@ export default function CommunityHome({ user }) {
     return false;
   });
   const [welcomeSecondsLeft, setWelcomeSecondsLeft] = useState(30);
+  const [isModalCoveringFeed, setIsModalCoveringFeed] = useState(false);
+  const [inlineReaderArticle, setInlineReaderArticle] = useState(null);
 
   useEffect(() => {
-    if (!showWelcomeBanner) return;
+    const onModalState = (e) => setIsModalCoveringFeed(Boolean(e?.detail?.isOpen));
+    window.addEventListener('gio-news-modal-state', onModalState);
+    return () => window.removeEventListener('gio-news-modal-state', onModalState);
+  }, []);
+
+  useEffect(() => {
+    if (!showWelcomeBanner || isModalCoveringFeed) return;
     const interval = setInterval(() => {
       setWelcomeSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -113,7 +125,7 @@ export default function CommunityHome({ user }) {
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [showWelcomeBanner, user]);
+  }, [showWelcomeBanner, isModalCoveringFeed, user]);
 
   const handleDismissWelcome = () => {
     setShowWelcomeBanner(false);
@@ -1368,6 +1380,15 @@ export default function CommunityHome({ user }) {
             </button>
           </div>
 
+          {/* Collapsible Birthday Wishes Drawer (Hidden neatly in the Left Sidebar by default!) */}
+          <BirthdayHomeSection
+            user={user}
+            placement="left-sidebar"
+            onBirthdayPostCreated={(created) => {
+              if (created) setPosts((prev) => [created, ...prev]);
+            }}
+          />
+
           {/* 5-Day Weather & Rain Forecast (At the bottom of shortcuts) */}
           {weather && fiveDaysWeather.length > 0 && (
             <div className="shortcuts-weather-section">
@@ -1459,7 +1480,7 @@ export default function CommunityHome({ user }) {
       </aside>}
 
       {/* =========================================================================
-          CENTER COLUMN: Main Community Feed
+          CENTER COLUMN: Main Community Feed (Clean top — Birthday Message hidden in Left Sidebar)
           ========================================================================= */}
       <main className="community-feed-center">
         {/* Top Homepage Live Score Bar (Reduced Height, Always Visible, Pops Up Screen) */}
@@ -1553,6 +1574,17 @@ export default function CommunityHome({ user }) {
               />
             </div>
           </div>
+        )}
+
+        {/* Facebook / Telegram Open People Discovery (Shows Name + About info; goes off screen while browsing) */}
+        {filter !== 'wall' && filter !== 'news' && (
+          <DiscoverPeopleStrip
+            currentUser={user}
+            variant="rail"
+            autoHideOnBrowse={true}
+            onSelectProfile={(person) => setSelectedProfileUser(person)}
+            onSeeAll={() => navigate('/friends?tab=discover')}
+          />
         )}
 
         {/* Global Community & Friends Quick Interactive Trigger Bar */}
@@ -1785,7 +1817,22 @@ export default function CommunityHome({ user }) {
         </div>
       )}
 
-      {/* 3. Feed Navigation / Filter Tabs */}
+        {/* Compact News & Multi-Option Polls 2-Card Strip (without Birthday Hero sitting on top) */}
+        {filter !== 'wall' && filter !== 'news' && filter !== 'birthdays' && (
+          <BirthdayHomeSection
+            user={user}
+            placement="news-polls-center"
+            topNewsArticle={
+              Array.isArray(liveNews) && liveNews.length > 0
+                ? liveNews.find((a) => Boolean(a?.imageUrl)) || liveNews[0]
+                : null
+            }
+            onOpenNewsArticle={(art) => setInlineReaderArticle(art)}
+            onSeeAllNews={() => setFilter('news')}
+          />
+        )}
+
+        {/* 3. Feed Navigation / Filter Tabs */}
       <div className="community-filter-tabs">
         <button
           type="button"
@@ -1859,7 +1906,7 @@ export default function CommunityHome({ user }) {
           onClick={() => setFilter('news')}
         >
           <i className="fa-solid fa-newspaper"></i>
-          <span>Live News 🇪🇸🌍</span>
+          <span>Newsroom</span>
         </button>
 
         <button
@@ -1961,7 +2008,16 @@ export default function CommunityHome({ user }) {
             </p>
           </div>
         )}
-        {birthdaysToday.length > 0 && filter !== 'news' && (
+        {filter === 'birthdays' && (
+          <BirthdayHomeSection
+            user={user}
+            placement="birthdays-tab"
+            onBirthdayPostCreated={(created) => {
+              if (created) setPosts((prev) => [created, ...prev]);
+            }}
+          />
+        )}
+        {birthdaysToday.length > 0 && filter === 'birthdays' && (
           <div
             style={{
               marginBottom: '14px',
@@ -2143,125 +2199,13 @@ export default function CommunityHome({ user }) {
                 if (item.type === 'news') {
                   const article = item.article;
                   const newsTranslation = inlineNewsTranslations[article.id];
-                  const isNewsTranslated = Boolean(newsTranslation?.isShowing);
-                  const isTranslatingNews = translatingNewsId === article.id;
                   return (
-                    <article key={item.id} className="post-card home-inline-news-card">
-                      <header className="post-card-header news-card-header">
-                        <div className="post-author-info">
-                          <div className="news-source-logo-wrap">
-                            <span className="news-source-flag">{article.sourceLogo || '📰'}</span>
-                          </div>
-                          <div className="author-meta">
-                            <div className="author-name-row">
-                              <span className="author-display-name">{article.source}</span>
-                              {article.verified && <i className="fa-solid fa-circle-check news-verified-badge" title="Verified source" />}
-                              {article.category && (
-                                <span className="post-lang-badge news-badge-cat">{article.category}</span>
-                              )}
-                            </div>
-                            <div className="author-meta-subrow">
-                              <span className="post-time">{article.timeAgo || 'Recent'}</span>
-                              <span className="post-privacy-dot">•</span>
-                              <span className="news-breaking-tag">⚡ Live Breaking News</span>
-                            </div>
-                          </div>
-                        </div>
-                        {article.url && (
-                          <a
-                            href={article.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="news-outlet-link-btn"
-                            title={`Open full story on ${article.source}`}
-                          >
-                            <i className="fa-solid fa-arrow-up-right-from-square"></i>
-                          </a>
-                        )}
-                      </header>
-
-                      <div className="post-card-content news-card-body">
-                        <h3 className="inline-news-title">
-                          <a href={article.url} target="_blank" rel="noopener noreferrer">
-                            {isNewsTranslated ? newsTranslation.title : article.title}
-                          </a>
-                        </h3>
-                        {(isNewsTranslated ? newsTranslation.summary : article.summary) && (
-                          <p className="inline-news-summary">{isNewsTranslated ? newsTranslation.summary : article.summary}</p>
-                        )}
-                        {isNewsTranslated && (
-                          <div className="translation-indicator-box news-translation-banner">
-                            <i className="fa-solid fa-wand-magic-sparkles"></i>
-                            <span>Translated from <strong>{(newsTranslation.sourceLang || 'auto').toUpperCase()}</strong> to <strong>{newsTranslation.targetLang.toUpperCase()}</strong></span>
-                          </div>
-                        )}
-                        {article.imageUrl && (
-                          <div className="inline-news-image-wrap">
-                            <img
-                              src={article.imageUrl}
-                              alt={article.title}
-                              loading="lazy"
-                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                            />
-                          </div>
-                        )}
-                      </div>
-
-                      <footer className="post-card-footer news-card-footer">
-                        <button
-                          type="button"
-                          className={`post-action-btn post-translate-btn ${isNewsTranslated ? 'active' : ''}`}
-                          onClick={() => handleTranslateNews(article)}
-                          disabled={isTranslatingNews}
-                          aria-label={isTranslatingNews ? 'Translating article' : isNewsTranslated ? 'Show original article' : `Translate article to ${inlineNewsLanguage.name}`}
-                          title={isTranslatingNews ? 'Translating article' : isNewsTranslated ? 'Show original article' : `Translate article to ${inlineNewsLanguage.name}`}
-                        >
-                          {isTranslatingNews ? (
-                            <><i className="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><span>Translating</span></>
-                          ) : isNewsTranslated ? (
-                            <><i className="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Original</span></>
-                          ) : (
-                            <><i className="fa-solid fa-language" aria-hidden="true"></i><span>Translate</span></>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="post-action-btn news-lang-action-btn"
-                          onClick={() => setShowInlineNewsLanguagePicker(true)}
-                          title={`Choose translation language (${inlineNewsLanguage.name})`}
-                          aria-label={`Choose translation language. Current language: ${inlineNewsLanguage.name}`}
-                        >
-                          <i className="fa-solid fa-globe" aria-hidden="true"></i>
-                          <span>{inlineNewsLanguage.flag} {(inlineNewsLanguage.code || inlineNewsLanguage.name).toUpperCase()}</span>
-                        </button>
-                        {article.url && (
-                          <a
-                            href={article.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="post-action-btn news-read-action-btn"
-                            aria-label={`Read article on ${article.source}`}
-                            title={`Read article on ${article.source}`}
-                          >
-                            <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
-                            <span>Read</span>
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          className="post-action-btn news-share-to-wall-btn"
-                          onClick={() => {
-                            setPostText(`📰 Breaking from ${article.source}:\n"${article.title}"\n${article.url}`);
-                            window.scrollTo({ top: 350, behavior: 'smooth' });
-                          }}
-                          title="Share this news story to your wall"
-                          aria-label="Share to Wall"
-                        >
-                          <i className="fa-solid fa-share" aria-hidden="true"></i>
-                          <span>Share to Wall</span>
-                        </button>
-                      </footer>
-                    </article>
+                    <NewsCard
+                      key={item.id}
+                      article={article}
+                      translation={newsTranslation}
+                      onSelect={(art) => setInlineReaderArticle(art)}
+                    />
                   );
                 }
 
@@ -3159,6 +3103,14 @@ export default function CommunityHome({ user }) {
           initialFilter="all"
         />
       )}
+
+      <NewsReaderModal
+        article={inlineReaderArticle}
+        isOpen={Boolean(inlineReaderArticle)}
+        onClose={() => setInlineReaderArticle(null)}
+        targetLang={newsTargetLang}
+        initialTranslation={inlineReaderArticle ? inlineNewsTranslations[inlineReaderArticle.id] : null}
+      />
 
       <LanguagePickerModal
         isOpen={showInlineNewsLanguagePicker}

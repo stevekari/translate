@@ -22,14 +22,29 @@ public class UserDto {
     private String birthDate;
     private Boolean birthdayToday;
     private String token;
+    private String relationshipStatus;
+    private Long conversationId;
+    private Integer mutualFriendsCount;
+    private Boolean newMember;
 
     public UserDto() {}
 
+    /**
+     * Public-safe constructor: hides email and birthDate unless explicitly authorized
+     * (self or accepted mutual friend).
+     */
     public UserDto(User user) {
-        this(user, false);
+        this(user, false, false);
     }
 
+    /**
+     * Self / owner constructor when includeEmail is true (includes own email & own birthDate).
+     */
     public UserDto(User user, boolean includeEmail) {
+        this(user, includeEmail, includeEmail);
+    }
+
+    public UserDto(User user, boolean includeEmail, boolean includeBirthDate) {
         if (user != null) {
             this.id = user.getId();
             this.username = user.getUsername();
@@ -46,9 +61,22 @@ public class UserDto {
             this.createdAt = user.getCreatedAt();
             this.authProvider = user.getAuthProvider();
             this.previouslyDeleted = user.getPreviouslyDeleted();
-            this.birthDate = user.getBirthDate();
-            this.birthdayToday = isBirthdayTodayValue(user.getBirthDate());
+            if (includeBirthDate) {
+                this.birthDate = user.getBirthDate();
+                this.birthdayToday = isBirthdayTodayValue(user.getBirthDate());
+            } else {
+                this.birthDate = null;
+                this.birthdayToday = false;
+            }
         }
+    }
+
+    public static UserDto forAcceptedFriend(User user) {
+        return new UserDto(user, false, true);
+    }
+
+    public static UserDto forPublic(User user) {
+        return new UserDto(user, false, false);
     }
 
     private boolean isBirthdayTodayValue(String dateStr) {
@@ -110,4 +138,16 @@ public class UserDto {
 
     public String getToken() { return token; }
     public void setToken(String token) { this.token = token; }
+
+    public String getRelationshipStatus() { return relationshipStatus; }
+    public void setRelationshipStatus(String relationshipStatus) { this.relationshipStatus = relationshipStatus; }
+
+    public Long getConversationId() { return conversationId; }
+    public void setConversationId(Long conversationId) { this.conversationId = conversationId; }
+
+    public Integer getMutualFriendsCount() { return mutualFriendsCount != null ? mutualFriendsCount : 0; }
+    public void setMutualFriendsCount(Integer mutualFriendsCount) { this.mutualFriendsCount = mutualFriendsCount; }
+
+    public Boolean getNewMember() { return newMember != null ? newMember : false; }
+    public void setNewMember(Boolean newMember) { this.newMember = newMember; }
 }

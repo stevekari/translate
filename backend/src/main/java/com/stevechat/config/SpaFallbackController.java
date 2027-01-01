@@ -21,6 +21,8 @@ public class SpaFallbackController implements ErrorController {
             "/home/**",
             "/feed",
             "/feed/**",
+            "/news",
+            "/news/*",
             "/login",
             "/register",
             "/legal",

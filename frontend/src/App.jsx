@@ -1,9 +1,9 @@
-import { useCallback, useEffect, lazy, Suspense } from 'react';
+import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './hooks/useAuth';
 import { useDispatch } from 'react-redux';
 import { addMessage, setConversations } from './store/slices/chatSlice';
-import { getMyConversations } from './api/conversationApi';
+import { getMyConversations, startConversation } from './api/conversationApi';
 import { updateProfile } from './api/userApi';
 import api from './api/axios';
 import Navbar from './components/Navbar';
@@ -16,6 +16,7 @@ import TopNotificationToast from './components/TopNotificationToast';
 import WeatherModal from './components/WeatherModal';
 import ScrollToTopButton from './components/ScrollToTopButton';
 import PWAInstallBanner from './components/PWAInstallBanner';
+import { startMorningBirthdayScheduler } from './utils/birthdayLoop';
 
 // Dynamic code splitting via React.lazy for high-performance chunking
 const Login = lazy(() => import('./pages/Login'));
@@ -26,6 +27,8 @@ const Calls = lazy(() => import('./pages/Calls'));
 const Settings = lazy(() => import('./pages/Settings'));
 const CommunityHome = lazy(() => import('./pages/CommunityHome'));
 const LegalCenter = lazy(() => import('./pages/LegalCenter'));
+const NewsArticlePage = lazy(() => import('./pages/NewsArticlePage'));
+const UserProfileModal = lazy(() => import('./components/UserProfileModal'));
 
 function RequireAuth({ isAuthenticated, children }) {
   if (!isAuthenticated) return <Navigate to="/login" replace />;
@@ -65,12 +68,31 @@ function IncomingCallManager({ user }) {
 export default function App() {
   const { user, loginUser, logout, updateStoredUser, isAuthenticated } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const isChatOpen = location.pathname.startsWith('/chat');
+  const [globalProfileTarget, setGlobalProfileTarget] = useState(null);
+
+  useEffect(() => {
+    const onOpenProfile = (e) => {
+      const targetUser = e?.detail?.user;
+      if (targetUser && (targetUser.id || targetUser.userId)) {
+        setGlobalProfileTarget(targetUser);
+      }
+    };
+    window.addEventListener('giochat-open-user-profile', onOpenProfile);
+    return () => window.removeEventListener('giochat-open-user-profile', onOpenProfile);
+  }, []);
 
   // Pre-warm backend on initial mount (wakes up Render free instance)
   useEffect(() => {
     api.get('/auth/health').catch(() => {});
   }, []);
+
+  // Run 9:00 AM local morning birthday notification scheduler
+  useEffect(() => {
+    const uid = user?.userId || user?.id || 'guest';
+    return startMorningBirthdayScheduler(uid);
+  }, [user?.userId, user?.id]);
 
   // Sync user's preferredLanguage immediately across the app whenever language changes
   useEffect(() => {
@@ -118,6 +140,8 @@ export default function App() {
               <Route path="/terms" element={<LegalCenter defaultTab="terms" />} />
               <Route path="/cookies" element={<LegalCenter defaultTab="cookies" />} />
               <Route path="/ad-choices" element={<LegalCenter defaultTab="ad-choices" />} />
+              <Route path="/news" element={<NewsArticlePage user={user} />} />
+              <Route path="/news/:slug" element={<NewsArticlePage user={user} />} />
               <Route path="/home" element={<RequireAuth isAuthenticated={isAuthenticated}><CommunityHome user={user} /></RequireAuth>} />
               <Route path="/feed" element={<RequireAuth isAuthenticated={isAuthenticated}><CommunityHome user={user} /></RequireAuth>} />
               <Route path="/friends" element={<RequireAuth isAuthenticated={isAuthenticated}><FriendsList /></RequireAuth>} />
@@ -130,6 +154,27 @@ export default function App() {
         </main>
         {isAuthenticated && !isChatOpen && <MobileBottomNav user={user} onLogout={logout} />}
         <PWAInstallBanner />
+        {isAuthenticated && globalProfileTarget && (
+          <Suspense fallback={null}>
+            <UserProfileModal
+              user={globalProfileTarget}
+              userId={globalProfileTarget.id || globalProfileTarget.userId}
+              onClose={() => setGlobalProfileTarget(null)}
+              onStartCall={async (friend, type) => {
+                try {
+                  const res = await startConversation(friend.id || friend.userId);
+                  const convId = res?.conversationId || res?.id;
+                  if (convId) {
+                    setGlobalProfileTarget(null);
+                    navigate(`/chat/${convId}`, {
+                      state: { friend, startCallOnMount: type },
+                    });
+                  }
+                } catch {}
+              }}
+            />
+          </Suspense>
+        )}
         {!isChatOpen && <ScrollToTopButton />}
         {!isChatOpen && <Footer />}
       </div>

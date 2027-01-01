@@ -4,6 +4,39 @@ export function getAllUsers() {
   return api.get('/users/all').then((res) => res.data);
 }
 
+/**
+ * Open People Discovery (Facebook "People You May Know" / Telegram "New on GioStex").
+ * Falls back gracefully to broad search queries if connected to an older un-restarted backend.
+ */
+export async function discoverUsers({ includeFriends = false, limit = 40 } = {}) {
+  try {
+    const res = await api.get('/users/discover', { params: { includeFriends, limit } });
+    if (Array.isArray(res.data)) {
+      return res.data;
+    }
+  } catch (err) {
+    if (err?.response?.status === 404 || err?.response?.status === 500) {
+      const probes = await Promise.allSettled(
+        ['a', 'e', 'i', 'o', 'u'].map((v) => searchUsers(v))
+      );
+      const byId = new Map();
+      for (const p of probes) {
+        if (p.status === 'fulfilled' && Array.isArray(p.value)) {
+          for (const u of p.value) {
+            const uid = u?.id || u?.userId;
+            if (uid && !byId.has(String(uid))) {
+              byId.set(String(uid), u);
+            }
+          }
+        }
+      }
+      return Array.from(byId.values()).slice(0, limit);
+    }
+    throw err;
+  }
+  return [];
+}
+
 export function searchUsers(query) {
   return api.get('/users/search', { params: { query } }).then((res) => res.data);
 }

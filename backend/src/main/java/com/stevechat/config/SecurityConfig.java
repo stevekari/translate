@@ -58,6 +58,8 @@ public class SecurityConfig {
                                 "/translate/**",
                                 "/api/news/**",
                                 "/news/**",
+                                "/api/polls/**",
+                                "/polls/**",
                                 "/ws/**",
                                 "/ws-native/**",
                                 "/h2-console/**",

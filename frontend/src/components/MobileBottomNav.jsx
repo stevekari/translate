@@ -1,20 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../hooks/useAuth';
 
 export default function MobileBottomNav() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { theme, toggleTheme } = useTheme();
   const { t } = useLanguage();
   const { user } = useAuth();
   const conversations = useSelector((state) => state.chat?.conversations || {});
   const [navHidden, setNavHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const lastScrollYRef = useRef(0);
+
+  const { totalChatAlerts, firstUnreadConv, hasPendingRequests } = useMemo(() => {
+    const myId = user?.userId || user?.id;
+    let unreadSum = 0;
+    let pendingCount = 0;
+    let firstUnread = null;
+
+    Object.values(conversations).forEach((c) => {
+      if (c.status === 'PENDING' && c.initiatorId != null && String(c.initiatorId) !== String(myId)) {
+        pendingCount += 1;
+      } else if (c.status !== 'PENDING') {
+        const u = Number(c.unread || 0);
+        unreadSum += u;
+        if (u > 0 && !firstUnread) firstUnread = c;
+      }
+    });
+
+    return {
+      totalChatAlerts: unreadSum + pendingCount,
+      firstUnreadConv: firstUnread,
+      hasPendingRequests: pendingCount > 0,
+    };
+  }, [conversations, user]);
 
   useEffect(() => {
     const handleMenuState = (e) => {
@@ -24,23 +45,10 @@ export default function MobileBottomNav() {
     return () => window.removeEventListener('mobile-menu-state-changed', handleMenuState);
   }, []);
 
-  const totalChatAlerts = useMemo(() => {
-    const myId = user?.userId || user?.id;
-    let count = 0;
-    Object.values(conversations).forEach((c) => {
-      if (c.status === 'PENDING' && c.initiatorId != null && String(c.initiatorId) !== String(myId)) {
-        count += 1;
-      } else if (c.status !== 'PENDING') {
-        count += Number(c.unread || 0);
-      }
-    });
-    return count;
-  }, [conversations, user]);
-
   const isHomeActive = location.pathname === '/home' || location.pathname === '/feed';
   const isFriendsActive = location.pathname === '/friends';
-  const isSettingsActive = location.pathname === '/settings';
   const isChatOpen = location.pathname.startsWith('/chat/');
+  const isSettingsActive = location.pathname === '/settings';
 
   useEffect(() => {
     setNavHidden(false);
@@ -79,17 +87,41 @@ export default function MobileBottomNav() {
     return () => window.removeEventListener('scroll', handleScroll, { capture: true });
   }, [isChatOpen]);
 
-  // If in an active chat screen on mobile, hide bottom menu so chat input gets full space
   if (isChatOpen) {
     return null;
   }
+
+  const handlePlusClick = () => {
+    if (!user?.birthDate) {
+      navigate('/settings?tab=birthday');
+      return;
+    }
+    if (!isHomeActive) {
+      navigate('/home');
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('open-create-reel'));
+      }, 220);
+    } else {
+      window.dispatchEvent(new CustomEvent('open-create-reel'));
+    }
+  };
+
+  const handleMessagesClick = () => {
+    if (firstUnreadConv?.conversationId) {
+      navigate(`/chat/${firstUnreadConv.conversationId}`, {
+        state: firstUnreadConv.otherUser ? { friend: firstUnreadConv.otherUser } : undefined,
+      });
+    } else {
+      navigate('/friends');
+    }
+  };
 
   return (
     <nav
       className={`mobile-bottom-nav x-mobile-bottom-nav ${navHidden ? 'nav-scroll-hidden' : ''}`}
       aria-label="Mobile Navigation"
     >
-      {/* 1. Home Timeline (X Home) */}
+      {/* 1. Home */}
       <button
         type="button"
         className={`mobile-nav-item ${isHomeActive ? 'active' : ''}`}
@@ -102,79 +134,65 @@ export default function MobileBottomNav() {
         <span className="mobile-nav-label">Home</span>
       </button>
 
-      {/* 2. Reels / 5h Statuses */}
+      {/* 2. Friends */}
       <button
         type="button"
-        className="mobile-nav-item"
-        onClick={() => {
-          if (location.pathname !== '/home') {
-            navigate('/home');
-            setTimeout(() => {
-              window.dispatchEvent(new CustomEvent('open-reels-viewer', { detail: { index: 0 } }));
-            }, 350);
-          } else {
-            window.dispatchEvent(new CustomEvent('open-reels-viewer', { detail: { index: 0 } }));
-          }
-        }}
-        aria-label="Reels"
-        title="Watch 5-hour reels & statuses"
-      >
-        <div className="mobile-nav-icon-wrap reels-nav-icon">
-          <i className="fa-solid fa-clapperboard" />
-          <span className="mobile-nav-reels-dot" />
-        </div>
-        <span className="mobile-nav-label">Reels</span>
-      </button>
-
-      {/* 3. Direct Messages / Chats (Distinct Chat Bubble Icon) */}
-      <button
-        type="button"
-        className={`mobile-nav-item ${isFriendsActive ? 'active' : ''}`}
+        className={`mobile-nav-item ${isFriendsActive && !firstUnreadConv ? 'active' : ''}`}
         onClick={() => navigate('/friends')}
-        aria-label={t('chats')}
+        aria-label={t('friends') || 'Friends'}
       >
         <div className="mobile-nav-icon-wrap">
-          <i className={`fa-${isFriendsActive ? 'solid' : 'regular'} fa-comment-dots`} />
+          <i className="fa-regular fa-user" style={{ display: 'none' }} />
+          <i className="fa-solid fa-user-group" />
+          {hasPendingRequests && <span className="mobile-nav-reels-dot" />}
+        </div>
+        <span className="mobile-nav-label">Friends</span>
+      </button>
+
+      {/* 3. Center '+' Add Friend Birthday Button (GioStex Blue Accent) */}
+      <button
+        type="button"
+        className="mobile-nav-plus-btn"
+        onClick={handlePlusClick}
+        aria-label="Add friend birthday"
+        title="Add friend birthday manually"
+      >
+        <i className="fa-solid fa-plus" />
+      </button>
+
+      {/* 4. Messages */}
+      <button
+        type="button"
+        className={`mobile-nav-item ${isChatOpen ? 'active' : ''}`}
+        onClick={handleMessagesClick}
+        aria-label={t('chats') || 'Messages'}
+      >
+        <div className="mobile-nav-icon-wrap">
+          <i className="fa-regular fa-comment-dots" />
           {totalChatAlerts > 0 && (
-            <span className="mobile-nav-badge">
+            <span className="mobile-nav-badge is-alert-red">
               {totalChatAlerts > 99 ? '99+' : totalChatAlerts}
             </span>
           )}
         </div>
-        <span className="mobile-nav-label">{t('chats')}</span>
+        <span className="mobile-nav-label">Messages</span>
       </button>
 
-      {/* 4. GioAI Assistant (X Grok-style center-right sparkle) */}
-      <button
-        type="button"
-        className="mobile-nav-item mobile-nav-gioai"
-        onClick={() => {
-          window.dispatchEvent(new CustomEvent('open-gioai-assistant'));
-        }}
-        aria-label="GioAI Assistant"
-        title="✨ GioAI Assistant"
-      >
-        <div className="mobile-nav-icon-wrap gioai-mobile-icon-wrap">
-          <i className="fa-solid fa-wand-magic-sparkles" />
-        </div>
-        <span className="mobile-nav-label">GioAI</span>
-      </button>
-
-      {/* 5. Menu / Account */}
+      {/* 5. Profile & Tools Menu */}
       <button
         type="button"
         className={`mobile-nav-item mobile-nav-menu ${menuOpen || isSettingsActive ? 'active' : ''}`}
         onClick={() => {
           window.dispatchEvent(new CustomEvent('open-mobile-menu'));
         }}
-        aria-label="Menu"
+        aria-label="Profile"
         aria-expanded={menuOpen}
-        title="More Menu - Profile, Live Scores, Weather, Settings"
+        title="Profile, Tools & Settings"
       >
         <div className="mobile-nav-icon-wrap">
-          <i className="fa-solid fa-bars" />
+          <i className="fa-regular fa-user" />
         </div>
-        <span className="mobile-nav-label">Menu</span>
+        <span className="mobile-nav-label">Profile</span>
       </button>
     </nav>
   );

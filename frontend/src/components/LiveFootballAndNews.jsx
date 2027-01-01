@@ -3,6 +3,7 @@ import { getLiveNews, FALLBACK_NEWS, NEWS_COUNTRIES, NEWS_CATEGORIES } from '../
 import { getRealFootballScores } from '../api/footballApi';
 import { INITIAL_MATCHES } from '../utils/liveMatchesData';
 import LiveScoresModal from './LiveScoresModal';
+import NewsReaderModal from './NewsReaderModal';
 import '../styles/liveScoresAndNews.css';
 
 export default function LiveFootballAndNews() {
@@ -845,91 +846,13 @@ export default function LiveFootballAndNews() {
       )}
 
       {/* =========================================================================
-          MODAL 2: FULL REAL-WORLD NEWS STORY MODAL
+          MODAL 2: TAP-TO-READ NEWS READER MODAL
           ========================================================================= */}
-      {selectedArticle && (
-        <div className="match-modal-backdrop" onClick={() => setSelectedArticle(null)}>
-          <div className="match-modal-card news-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="match-modal-header">
-              <div className="news-modal-source-row">
-                <span className="news-source-tag">
-                  <span>{selectedArticle.sourceLogo}</span>
-                  <strong>{selectedArticle.source}</strong>
-                  {selectedArticle.handle && <span style={{ opacity: 0.7, fontSize: '0.75rem' }}>{selectedArticle.handle}</span>}
-                </span>
-                <span className="news-cat-pill">{selectedArticle.category || selectedArticle.categoryTag}</span>
-                <span className="news-time-ago">{selectedArticle.timeAgo}</span>
-              </div>
-              <button
-                type="button"
-                className="match-modal-close-btn"
-                onClick={() => setSelectedArticle(null)}
-                aria-label="Close"
-              >
-                <i className="fa-solid fa-xmark"></i>
-              </button>
-            </div>
-
-            <h3 className="news-modal-headline">{selectedArticle.title}</h3>
-            <p className="news-modal-lead">{selectedArticle.summary}</p>
-
-            {selectedArticle.imageUrl && (
-              <div style={{ borderRadius: '12px', overflow: 'hidden', maxHeight: '200px' }}>
-                <img
-                  src={selectedArticle.imageUrl}
-                  alt={selectedArticle.title}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-              </div>
-            )}
-
-            {Array.isArray(selectedArticle.keyPoints) && selectedArticle.keyPoints.length > 0 && (
-              <div className="match-modal-section">
-                <span className="match-section-title">Key Takeaways & Details</span>
-                <div className="news-modal-points">
-                  {selectedArticle.keyPoints.map((point, idx) => (
-                    <div key={idx} className="news-point-item">
-                      <i className="fa-solid fa-circle-check"></i>
-                      <span>{point}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="news-modal-footer">
-              {selectedArticle.url ? (
-                <a
-                  href={selectedArticle.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="news-modal-open-link-btn"
-                >
-                  <i className="fa-solid fa-arrow-up-right-from-square"></i> Read Full Story on {selectedArticle.source}
-                </a>
-              ) : (
-                <span className="news-read-time">
-                  <i className="fa-solid fa-newspaper"></i> Verified Journalism Feed
-                </span>
-              )}
-              <button
-                type="button"
-                className="news-share-btn"
-                onClick={() => {
-                  if (navigator.share) {
-                    navigator.share({ title: selectedArticle.title, text: selectedArticle.summary, url: selectedArticle.url || '' }).catch(() => {});
-                  } else {
-                    navigator.clipboard.writeText(`${selectedArticle.title}\n${selectedArticle.summary}\n${selectedArticle.url || ''}`);
-                    alert('Story copied to clipboard!');
-                  }
-                }}
-              >
-                <i className="fa-solid fa-share-nodes"></i> Share Story
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <NewsReaderModal
+        article={selectedArticle}
+        isOpen={Boolean(selectedArticle)}
+        onClose={() => setSelectedArticle(null)}
+      />
 
       {/* =========================================================================
           MODAL 3: FULLSCREEN LIVE SCOREBOARD POPUP MODAL

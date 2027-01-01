@@ -34,6 +34,55 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
   const [displayName, setDisplayName] = useState(user?.displayName || user?.username || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [birthDate, setBirthDate] = useState(user?.birthDate || '');
+  const parsedBdayParts = useMemo(() => {
+    const raw = (birthDate || '').trim();
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return { year: '', month: '', day: '' };
+    const yrNum = Number(m[1]);
+    return {
+      year: yrNum >= 1905 ? String(yrNum) : '',
+      month: String(Number(m[2])),
+      day: String(Number(m[3])),
+    };
+  }, [birthDate]);
+
+  const updateBirthDateFromParts = (nextMonth, nextDay, nextYear) => {
+    if (!nextMonth || !nextDay) {
+      setBirthDate('');
+      return;
+    }
+    const mm = String(nextMonth).padStart(2, '0');
+    const dd = String(nextDay).padStart(2, '0');
+    const yrNum = Number(nextYear);
+    const yyyy = yrNum >= 1905 && yrNum <= new Date().getFullYear() ? String(yrNum) : '0004';
+    setBirthDate(`${yyyy}-${mm}-${dd}`);
+  };
+
+  const handleSaveBirthdayOnly = async (overrideBirthDate = undefined) => {
+    const nextVal = overrideBirthDate !== undefined ? overrideBirthDate : (birthDate || '');
+    setStatus(null);
+    setIsSaving(true);
+    try {
+      const updated = await updateProfile({ birthDate: nextVal });
+      if (updated) {
+        onProfileUpdate?.(updated);
+      } else {
+        onProfileUpdate?.({ birthDate: nextVal || null });
+      }
+      window.dispatchEvent(new CustomEvent('gio-birthdays-updated'));
+      setStatus({
+        type: 'success',
+        text: nextVal
+          ? 'Your birthday was saved! Only your accepted friends can see it. 🎂'
+          : 'Your birthday was removed from your profile.',
+      });
+    } catch (err) {
+      const msg = err.response?.data?.error || err.response?.data?.message || t('updateFailed');
+      setStatus({ type: 'error', text: typeof msg === 'string' ? msg : 'Could not save birthday.' });
+    } finally {
+      setIsSaving(false);
+    }
+  };
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -47,6 +96,12 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
   const [isSaving, setIsSaving] = useState(false);
   const [status, setStatus] = useState(null);
   const [tab, setTab] = useState(searchTab || 'profile');
+
+  useEffect(() => {
+    if (searchTab) {
+      setTab(searchTab);
+    }
+  }, [searchTab]);
 
   // Manage / Clean Inactive Users State
   const [allUsersList, setAllUsersList] = useState([]);
@@ -739,6 +794,13 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
       badgeClass: 'fb-nav-blue',
     },
     {
+      id: 'birthday',
+      title: 'My Birthday',
+      subtitle: 'Add your birthday (visible to friends only)',
+      icon: 'fa-solid fa-cake-candles',
+      badgeClass: 'fb-nav-amber',
+    },
+    {
       id: 'translate',
       title: 'Language & GioTranslate',
       subtitle: 'Real-time AI dialect & app language',
@@ -1065,15 +1127,64 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
             </div>
 
             <div className="fb-form-group">
-              <label>Birthday <span className="muted">(Optional — lets friends wish you Happy Birthday 🎂)</span></label>
-              <input
-                type="date"
-                className="fb-input"
-                value={birthDate}
-                max={new Date().toISOString().split('T')[0]}
-                onChange={(e) => setBirthDate(e.target.value)}
-              />
-              <span className="fb-field-hint">Mutual friends see your birthday celebration and can post wishes on your wall.</span>
+              <label>
+                Birthday <span className="muted">(🔒 Visible to accepted friends only)</span>
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.8fr 1fr', gap: '8px' }}>
+                <select
+                  className="fb-input"
+                  value={parsedBdayParts.month}
+                  onChange={(e) => {
+                    const m = e.target.value;
+                    updateBirthDateFromParts(m, parsedBdayParts.day || (m ? '1' : ''), parsedBdayParts.year);
+                  }}
+                >
+                  <option value="">Month</option>
+                  {[
+                    'January', 'February', 'March', 'April', 'May', 'June',
+                    'July', 'August', 'September', 'October', 'November', 'December',
+                  ].map((name, idx) => (
+                    <option key={name} value={String(idx + 1)}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="fb-input"
+                  value={parsedBdayParts.day}
+                  disabled={!parsedBdayParts.month}
+                  onChange={(e) =>
+                    updateBirthDateFromParts(parsedBdayParts.month, e.target.value, parsedBdayParts.year)
+                  }
+                >
+                  <option value="">Day</option>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={String(d)}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="fb-input"
+                  value={parsedBdayParts.year}
+                  disabled={!parsedBdayParts.month}
+                  onChange={(e) =>
+                    updateBirthDateFromParts(parsedBdayParts.month, parsedBdayParts.day || '1', e.target.value)
+                  }
+                >
+                  <option value="">Year (Optional)</option>
+                  {Array.from({ length: 105 }, (_, i) => new Date().getFullYear() - i).map((yr) => (
+                    <option key={yr} value={String(yr)}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span className="fb-field-hint">
+                🔒 Only your accepted friends on GioStex can see your birthday date and send you wishes. Leave Year empty if you prefer not to show your age.
+              </span>
             </div>
 
             <div className="fb-form-group">
@@ -1124,6 +1235,135 @@ export default function Settings({ user, onProfileUpdate, onLogout }) {
               </button>
             </div>
           </form>
+        )}
+
+        {tab === 'birthday' && (
+          <div className="settings-card fb-card">
+            <div className="fb-card-header">
+              <span className="fb-badge-meta">🔒 Friends Only Privacy</span>
+              <h1>My Birthday 🎂</h1>
+              <p className="settings-sub">
+                Add your birthday so your accepted friends on GioStex can celebrate with you and send wishes on your special day.
+              </p>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '12px',
+                padding: '14px 16px',
+                borderRadius: '14px',
+                background: 'var(--accent-soft, rgba(29, 155, 240, 0.12))',
+                border: '1px solid rgba(29, 155, 240, 0.32)',
+                marginBottom: '20px',
+                fontSize: '0.86rem',
+                lineHeight: 1.5,
+              }}
+            >
+              <i className="fa-solid fa-lock" style={{ color: 'var(--accent, #1d9bf0)', marginTop: '3px' }} />
+              <div>
+                <strong style={{ display: 'block', marginBottom: '2px', color: 'var(--text)' }}>
+                  Only Accepted Friends Can See Your Birthday
+                </strong>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  People who are not your friends cannot see your birthday date in search, pending requests, or public profiles.
+                </span>
+              </div>
+            </div>
+
+            <div className="fb-form-group">
+              <label>Your Birthday Date</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.8fr 1fr', gap: '10px' }}>
+                <select
+                  className="fb-input"
+                  value={parsedBdayParts.month}
+                  onChange={(e) => {
+                    const m = e.target.value;
+                    updateBirthDateFromParts(m, parsedBdayParts.day || (m ? '1' : ''), parsedBdayParts.year);
+                  }}
+                >
+                  <option value="">Select Month</option>
+                  {[
+                    'January', 'February', 'March', 'April', 'May', 'June',
+                    'July', 'August', 'September', 'October', 'November', 'December',
+                  ].map((name, idx) => (
+                    <option key={name} value={String(idx + 1)}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="fb-input"
+                  value={parsedBdayParts.day}
+                  disabled={!parsedBdayParts.month}
+                  onChange={(e) =>
+                    updateBirthDateFromParts(parsedBdayParts.month, e.target.value, parsedBdayParts.year)
+                  }
+                >
+                  <option value="">Day</option>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={String(d)}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="fb-input"
+                  value={parsedBdayParts.year}
+                  disabled={!parsedBdayParts.month}
+                  onChange={(e) =>
+                    updateBirthDateFromParts(parsedBdayParts.month, parsedBdayParts.day || '1', e.target.value)
+                  }
+                >
+                  <option value="">Year (Optional)</option>
+                  {Array.from({ length: 105 }, (_, i) => new Date().getFullYear() - i).map((yr) => (
+                    <option key={yr} value={String(yr)}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span className="fb-field-hint">
+                Choosing a Year is optional — leave Year blank if you only want friends to see your month and day.
+              </span>
+            </div>
+
+            {status && <div className={`settings-status ${status.type}`}>{status.text}</div>}
+
+            <div className="settings-actions fb-actions-row">
+              <button
+                type="button"
+                className="fb-btn-primary"
+                disabled={isSaving || !parsedBdayParts.month || !parsedBdayParts.day}
+                onClick={() => handleSaveBirthdayOnly()}
+              >
+                {isSaving ? (
+                  t('saving') || 'Saving...'
+                ) : (
+                  <>
+                    <i className="fa-solid fa-cake-candles" /> Save My Birthday
+                  </>
+                )}
+              </button>
+
+              {birthDate && (
+                <button
+                  type="button"
+                  className="fb-btn-secondary"
+                  disabled={isSaving}
+                  onClick={() => {
+                    setBirthDate('');
+                    handleSaveBirthdayOnly('');
+                  }}
+                >
+                  Remove Birthday
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
         {tab === 'favorites' && (

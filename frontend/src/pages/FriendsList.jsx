@@ -4,6 +4,7 @@ import { searchUsers, getPresenceMap, blockUser } from "../api/userApi";
 import { getMyConversations, startConversation, acceptChatRequest, declineChatRequest, deleteConversation, deleteConversationWithUser } from "../api/conversationApi";
 import FriendCard from "../components/FriendCard";
 import UserProfileModal from "../components/UserProfileModal";
+import DiscoverPeopleStrip from "../components/DiscoverPeopleStrip";
 import FriendContextMenu from "../components/FriendContextMenu";
 import WhatsAppDeleteModal from "../components/WhatsAppDeleteModal";
 import FamilyHubModal from "../components/FamilyHubModal";
@@ -38,9 +39,13 @@ export default function FriendsList() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const urlQuery = params.get('search');
+    const urlTab = params.get('tab');
     if (urlQuery && urlQuery.trim()) {
       setSearch(urlQuery.trim());
       setSearchFocused(true);
+    }
+    if (urlTab && ['chats', 'all', 'discover', 'requests', 'sent'].includes(urlTab)) {
+      setFriendTab(urlTab);
     }
   }, [location.search]);
   const liveConversations = useSelector((state) => state.chat.conversations);
@@ -426,6 +431,19 @@ export default function FriendsList() {
             )}
           </div>
 
+          {searchFocused && trimmedSearch.length < 2 && (
+            <div className="search-popup">
+              <DiscoverPeopleStrip
+                currentUser={user}
+                variant="compact-list"
+                onSelectProfile={(person) => {
+                  setSearchFocused(false);
+                  setSelectedProfileUser(person);
+                }}
+              />
+            </div>
+          )}
+
           {showSearchPopup && (
             <div className="search-popup">
               {searchLoading && (
@@ -472,6 +490,14 @@ export default function FriendsList() {
           >
             <i className="fa-solid fa-user-group" />
             <span>{t('friends')} ({mutualFriendsConversations.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`fb-req-tab-btn ${friendTab === 'discover' ? 'active' : ''}`}
+            onClick={() => setFriendTab('discover')}
+          >
+            <i className="fa-solid fa-compass" />
+            <span>Discover</span>
           </button>
           <button
             type="button"
@@ -759,12 +785,26 @@ export default function FriendsList() {
             </div>
           </>
         )}
+        {/* 5. Open Discover Tab View (Browse newly registered & open members on mobile & desktop) */}
+        {friendTab === 'discover' && (
+          <div style={{ padding: '10px 12px' }}>
+            <DiscoverPeopleStrip
+              currentUser={user}
+              variant="grid"
+              onSelectProfile={(person) => setSelectedProfileUser(person)}
+            />
+          </div>
+        )}
       </aside>
 
       <section className="friends-placeholder friends-fb-hub">
-        {mutualFriendsConversations.length === 0 ? (
-          <div className="empty-state">
-            {t('selectFriend')}
+        {friendTab === 'discover' || mutualFriendsConversations.length === 0 ? (
+          <div className="fb-friends-directory">
+            <DiscoverPeopleStrip
+              currentUser={user}
+              variant="grid"
+              onSelectProfile={(person) => setSelectedProfileUser(person)}
+            />
           </div>
         ) : (
           <div className="fb-friends-directory">

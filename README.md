@@ -76,6 +76,35 @@ The TURN server must allow its configured UDP/TCP ports; Cloudflare's generated 
 3. **Chat** → history loads once via `GET /conversations/{id}/messages`, then a STOMP-over-SockJS connection to `/ws` subscribes to `/topic/conversation.{id}` for live updates. Sending publishes to `/app/chat.send`; the server saves the message and broadcasts it to both participants.
 4. **Settings** → `PUT /users/me` updates username, avatar URL, and (with current password) the password.
 
+## Genkit AI assistant
+
+The GioAI question interface calls a Genkit flow hosted in Firebase Cloud Functions. The flow uses Gemini 2.5 Flash, requires the caller to be signed in with Firebase Authentication, and exports Genkit traces and metrics to Google Cloud Observability. Cloud Functions deployment requires the Firebase Blaze plan.
+
+1. Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/app/apikey). The project already has `GOOGLE_GENAI_API_KEY` in `backend/.env`; the local Genkit emulator reads only that variable and never sends it to the browser.
+2. For local development, install the function dependencies, then run the Firebase Functions emulator and Vite in separate terminals:
+
+   ```
+   npm install --prefix functions
+   ./frontend/node_modules/.bin/firebase emulators:start --only functions
+   ```
+
+   ```
+   npm --prefix frontend run dev
+   ```
+
+   The local frontend connects to the emulator when opened at `localhost` or `127.0.0.1`.
+3. For deployment, store the key as a Firebase Secret and deploy the function:
+
+   ```
+   ./frontend/node_modules/.bin/firebase functions:secrets:set GOOGLE_GENAI_API_KEY
+   ./frontend/node_modules/.bin/firebase deploy --only functions
+   ```
+
+   Firebase CLI will securely prompt for the key. Do not put it in frontend environment variables or source control.
+4. Use GioAI while signed in to Firebase Authentication. Genkit telemetry appears in Firebase/Google Cloud after the export delay; telemetry and model usage may incur charges.
+
+If the Genkit function is unavailable, GioAI retains its existing provider fallbacks.
+
 ## Database configuration
 
 The backend uses in-memory H2 locally unless a PostgreSQL JDBC URL is configured. To use Supabase, set `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` in the deployment environment or `backend/.env`; see [backend/.env.example](./backend/.env.example) for the expected URL format. Hibernate detects the database dialect from the URL and creates/updates tables on startup. Do not commit real database credentials.

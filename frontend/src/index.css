@@ -22,6 +22,10 @@
 @import './styles/legal.css';
 @import './styles/profileModal.css';
 @import './styles/pwa.css';
+@import './styles/birthdayHome.css';
+@import './styles/newsReaderGrid.css';
+@import './styles/discoverPeople.css';
+@import './styles/mobilePolish.css';
 
 /* LIGHT THEME - crisp modern web palette */
 :root,

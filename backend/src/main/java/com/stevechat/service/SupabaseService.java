@@ -45,7 +45,10 @@ public class SupabaseService {
     @Value("${supabase.storage.bucket:media}")
     private String storageBucketProp;
 
-    private volatile boolean bucketVerified = false;
+    @Value("${supabase.storage.news-bucket:news-images}")
+    private String newsStorageBucketProp;
+
+    private final java.util.Set<String> verifiedBuckets = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public SupabaseService(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
@@ -137,6 +140,11 @@ public class SupabaseService {
         return bucket.isBlank() ? "media" : bucket;
     }
 
+    public String getNewsStorageBucket() {
+        String bucket = resolveConfig("SUPABASE_NEWS_BUCKET", newsStorageBucketProp);
+        return bucket.isBlank() ? "news-images" : bucket;
+    }
+
     public boolean isConfigured() {
         return !getSupabaseUrl().isBlank() && (!getSecretKey().isBlank() || !getPublishableKey().isBlank());
     }
@@ -151,18 +159,27 @@ public class SupabaseService {
         status.put("storageEnabled", isStorageEnabled());
         status.put("url", getSupabaseUrl());
         status.put("bucket", getStorageBucket());
+        status.put("newsBucket", getNewsStorageBucket());
         status.put("hasJwksUrl", !getJwksUrl().isBlank());
         return status;
     }
 
     public String uploadMedia(byte[] bytes, String objectPath, String contentType) {
+        return uploadMediaToBucket(getStorageBucket(), bytes, objectPath, contentType);
+    }
+
+    public String uploadNewsImage(byte[] bytes, String objectPath, String contentType) {
+        return uploadMediaToBucket(getNewsStorageBucket(), bytes, objectPath, contentType);
+    }
+
+    public String uploadMediaToBucket(String targetBucket, byte[] bytes, String objectPath, String contentType) {
         if (!isStorageEnabled() || bytes == null || bytes.length == 0 || objectPath == null || objectPath.isBlank()) {
             return null;
         }
 
         String baseUrl = getSupabaseUrl();
         String secretKey = getSecretKey();
-        String bucket = getStorageBucket();
+        String bucket = (targetBucket == null || targetBucket.isBlank()) ? getStorageBucket() : targetBucket.trim();
 
         try {
             ensurePublicBucket(baseUrl, secretKey, bucket);
@@ -193,7 +210,7 @@ public class SupabaseService {
     }
 
     private synchronized void ensurePublicBucket(String baseUrl, String secretKey, String bucket) {
-        if (bucketVerified) return;
+        if (verifiedBuckets.contains(bucket)) return;
         try {
             String getUrl = baseUrl + "/storage/v1/bucket/" + encodeSegment(bucket);
             HttpRequest getReq = HttpRequest.newBuilder()
@@ -206,7 +223,7 @@ public class SupabaseService {
 
             HttpResponse<String> getRes = httpClient.send(getReq, HttpResponse.BodyHandlers.ofString());
             if (getRes.statusCode() >= 200 && getRes.statusCode() < 300) {
-                bucketVerified = true;
+                verifiedBuckets.add(bucket);
                 return;
             }
 
@@ -226,7 +243,7 @@ public class SupabaseService {
 
             HttpResponse<String> createRes = httpClient.send(createReq, HttpResponse.BodyHandlers.ofString());
             if (createRes.statusCode() >= 200 && createRes.statusCode() < 300 || createRes.statusCode() == 409) {
-                bucketVerified = true;
+                verifiedBuckets.add(bucket);
             } else {
                 log.warn("Could not ensure Supabase bucket '{}': status {} {}", bucket, createRes.statusCode(), createRes.body());
             }

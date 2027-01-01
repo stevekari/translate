@@ -1,0 +1,125 @@
+/* ==========================================================================
+   GLOBAL MOBILE APP UX POLISH (Native Mobile Feel, Call Controls, Modals, Nav)
+   ========================================================================== */
+
+/* Elevated Center '+' Button in Mobile Bottom Bar (GioStex Blue Accent) */
+.mobile-nav-plus-btn {
+  position: relative;
+  top: -10px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 3px solid var(--surface, #ffffff);
+  background: linear-gradient(135deg, var(--accent, #1d9bf0) 0%, var(--accent-hover, #0284c7) 100%);
+  color: #ffffff;
+  font-size: 1.22rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 20px rgba(29, 155, 240, 0.42);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+[data-theme='dark'] .mobile-nav-plus-btn {
+  border-color: #0b0f17;
+}
+
+.mobile-nav-plus-btn:active {
+  transform: scale(0.93);
+}
+
+.mobile-nav-badge.is-alert-red {
+  background: #ef4444 !important;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.45) !important;
+}
+
+@media (max-width: 768px) {
+  /* Hide desktop marketing website footer inside authenticated mobile app shell */
+  .app-shell.is-authenticated .app-footer {
+    display: none !important;
+  }
+
+  /* Clean mobile padding on Community Home so Birthday Home cards shine */
+  .community-feed-center {
+    padding: 12px 12px calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+  }
+
+  /* Keep top of Mobile Home uncluttered like the Birthday Home design (tools live in Profile drawer) */
+  .homepage-top-livescore-bar,
+  .community-global-trigger-bar {
+    display: none !important;
+  }
+
+  /* Prevent iOS Safari zoom on all mobile inputs & selects */
+  input[type='text'],
+  input[type='email'],
+  input[type='password'],
+  input[type='search'],
+  input[type='tel'],
+  input[type='number'],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Balanced 2-row frosted CallPanel dock on mobile (fixes 7-button horizontal overflow) */
+  .wa-call .messenger-call-bottom-dock {
+    left: 10px !important;
+    right: 10px !important;
+    width: auto !important;
+    transform: none !important;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 12px 10px !important;
+    border-radius: 22px !important;
+  }
+
+  .wa-call .messenger-active-controls {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    gap: 10px 14px !important;
+  }
+
+  .wa-call .messenger-ctrl-btn {
+    width: 48px !important;
+    height: 48px !important;
+  }
+
+  .wa-call .messenger-ctrl-btn.btn-hangup-call {
+    width: 54px !important;
+    height: 54px !important;
+  }
+
+  .wa-call .messenger-pip-container {
+    width: 96px !important;
+    height: 134px !important;
+    border-radius: 14px !important;
+  }
+
+  /* Incoming Call Popup responsive mobile card */
+  .incoming-call-card.messenger-incoming-card {
+    width: min(92vw, 350px) !important;
+    padding: 26px 20px !important;
+    border-radius: 24px !important;
+  }
+
+  /* Modals (QR Room, Family Hub, Global Community) clean mobile bottom-sheet fit */
+  .unique-modal-backdrop {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  .unique-modal-card,
+  .family-hub-card {
+    width: 100% !important;
+    max-width: 100vw !important;
+    max-height: 90dvh !important;
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}

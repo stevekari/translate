@@ -411,6 +411,41 @@ export function useIncomingCallNotifications(userId, onMessage) {
           }
         });
 
+        // Live broadcast when a new person registers on GioStex (Telegram / Facebook style)
+        client.subscribe('/topic/users.registered', (frame) => {
+          try {
+            const payload = JSON.parse(frame.body);
+            const newMember = payload?.user;
+            if (!newMember || !newMember.id || String(newMember.id) === String(userId)) {
+              return;
+            }
+            window.dispatchEvent(
+              new CustomEvent('giochat-new-user-registered', { detail: newMember })
+            );
+            const display = newMember.displayName || newMember.username || 'New Member';
+            const aboutSnippet =
+              newMember.bio && String(newMember.bio).trim()
+                ? String(newMember.bio).trim().slice(0, 90)
+                : `@${newMember.username} • Tap to view profile & add friend`;
+            window.dispatchEvent(
+              new CustomEvent('giochat-notification', {
+                detail: {
+                  type: 'NEW_USER_REGISTERED',
+                  senderId: newMember.id,
+                  senderName: display,
+                  senderUsername: newMember.username || '',
+                  senderAvatarUrl: newMember.avatarUrl || null,
+                  userProfile: newMember,
+                  message: 'just joined GioStex',
+                  snippet: aboutSnippet,
+                },
+              })
+            );
+          } catch (e) {
+            console.warn('Registered user event parse error', e);
+          }
+        });
+
         // Publish my initial presence status
         const currentSavedStatus = localStorage.getItem('gio_user_status') || 'online';
         client.publish({

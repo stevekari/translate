@@ -312,7 +312,10 @@ public class ConversationController {
 
         Long otherId = conv.getUserAId().equals(me.getId()) ? conv.getUserBId() : conv.getUserAId();
         User other = userRepository.findById(otherId).orElse(null);
-        UserDto otherDto = other != null ? new UserDto(other) : null;
+        boolean isAcceptedConv = "ACCEPTED".equalsIgnoreCase(conv.getStatus());
+        UserDto otherDto = other != null
+                ? (isAcceptedConv ? UserDto.forAcceptedFriend(other) : UserDto.forPublic(other))
+                : null;
 
         Message last = messageRepository
                 .findTopByConversationIdOrderByTimestampDesc(conv.getId())
@@ -458,7 +461,10 @@ public class ConversationController {
                 .map(conv -> {
                     Long otherId = conv.getUserAId().equals(me.getId()) ? conv.getUserBId() : conv.getUserAId();
                     User other = userRepository.findById(otherId).orElse(null);
-                    UserDto otherDto = other != null ? new UserDto(other) : null;
+                    boolean isAcceptedConv = "ACCEPTED".equalsIgnoreCase(conv.getStatus());
+                    UserDto otherDto = other != null
+                            ? (isAcceptedConv ? UserDto.forAcceptedFriend(other) : UserDto.forPublic(other))
+                            : null;
 
                     List<Message> convMessages = messageRepository.findByConversationIdOrderByTimestampAsc(conv.getId());
                     Message lastReal = null;
@@ -734,7 +740,8 @@ public class ConversationController {
             Long otherId = conv.getUserAId().equals(me.getId()) ? conv.getUserBId() : conv.getUserAId();
             User other = userRepository.findById(otherId).orElse(null);
             if (other == null) continue;
-            UserDto otherDto = new UserDto(other);
+            boolean isAcceptedConv = "ACCEPTED".equalsIgnoreCase(conv.getStatus());
+            UserDto otherDto = isAcceptedConv ? UserDto.forAcceptedFriend(other) : UserDto.forPublic(other);
 
             List<Message> messages = messageRepository.findByConversationIdOrderByTimestampAsc(conv.getId());
             for (Message msg : messages) {

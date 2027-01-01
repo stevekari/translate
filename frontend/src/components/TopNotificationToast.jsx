@@ -126,9 +126,33 @@ export default function TopNotificationToast() {
     }
   }, [location.pathname, activeNotif]);
 
+  // Auto-hide transient discovery/new-user banner off the screen as soon as user scrolls/browses
+  useEffect(() => {
+    if (!activeNotif || activeNotif.type !== 'NEW_USER_REGISTERED') return undefined;
+    const startY = window.scrollY || 0;
+    const onBrowseScroll = () => {
+      if (Math.abs((window.scrollY || 0) - startY) > 65) {
+        dismissToast();
+      }
+    };
+    window.addEventListener('scroll', onBrowseScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onBrowseScroll);
+  }, [activeNotif, dismissToast]);
+
   if (!activeNotif) return null;
 
   const getBadgeInfo = () => {
+    if (activeNotif.type === 'BIRTHDAY_REMINDER' || activeNotif.type === 'BIRTHDAY_WISH') {
+      const isReceivedWish = activeNotif.type === 'BIRTHDAY_WISH';
+      return {
+        icon: 'fa-solid fa-cake-candles',
+        label: isReceivedWish ? 'Birthday Wish' : 'Birthday Today',
+        actionLabel: isReceivedWish ? 'Say Thanks' : 'Send Wish',
+        color: '#f59e0b',
+        bg: 'rgba(245, 158, 11, 0.2)',
+        cardClass: '',
+      };
+    }
     if (activeNotif.type === 'NEW_MESSAGE') {
       const countExtra =
         activeNotif.unreadTotal && activeNotif.unreadTotal > 1
@@ -141,6 +165,16 @@ export default function TopNotificationToast() {
         color: '#22c55e',
         bg: 'rgba(34, 197, 94, 0.18)',
         cardClass: 'is-new-message',
+      };
+    }
+    if (activeNotif.type === 'NEW_USER_REGISTERED') {
+      return {
+        icon: 'fa-solid fa-user-plus',
+        label: 'New on GioStex',
+        actionLabel: 'View Profile',
+        color: '#1d9bf0',
+        bg: 'rgba(29, 155, 240, 0.2)',
+        cardClass: 'is-friend-request',
       };
     }
     if (activeNotif.type === 'FRIEND_REQUEST') {
@@ -210,6 +244,22 @@ export default function TopNotificationToast() {
   const handleToastClick = () => {
     const targetNotif = activeNotif;
     dismissToast();
+    if (targetNotif.type === 'NEW_USER_REGISTERED') {
+      const profilePayload = targetNotif.userProfile || {
+        id: targetNotif.senderId,
+        username: targetNotif.senderUsername,
+        displayName: targetNotif.senderName,
+        avatarUrl: targetNotif.senderAvatarUrl,
+      };
+      if (profilePayload?.id) {
+        window.dispatchEvent(
+          new CustomEvent('giochat-open-user-profile', { detail: { user: profilePayload } })
+        );
+      } else {
+        navigate('/friends?tab=discover');
+      }
+      return;
+    }
     if (targetNotif.type === 'NEW_MESSAGE' && targetNotif.conversationId) {
       navigate(`/chat/${targetNotif.conversationId}`, {
         state: targetNotif.friend ? { friend: targetNotif.friend } : undefined,

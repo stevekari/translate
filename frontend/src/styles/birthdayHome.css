@@ -1,0 +1,2236 @@
+/* ==========================================================================
+   GIOSTEX VERSION-1 BIRTHDAY HOME DASHBOARD
+   Matches the reference layout while preserving GioStex's light & dark colors
+   (--accent: #1d9bf0, --accent-hover: #0284c7, --warn: #f59e0b, --success: #22c55e)
+   ========================================================================== */
+
+.bday-home-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  margin-bottom: 18px;
+  position: relative;
+}
+
+.bday-floating-toast {
+  position: fixed;
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: calc(100vw - 28px);
+  z-index: 12050;
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
+  border: 1px solid rgba(29, 155, 240, 0.45);
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.bday-floating-toast i {
+  color: #38bdf8;
+}
+
+/* 1. Morning Greeting Header */
+.bday-greeting-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 2px 0;
+}
+
+.bday-greeting-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.bday-greeting-title {
+  margin: 0;
+  font-family: var(--font-display, 'Space Grotesk', sans-serif);
+  font-size: 1.72rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text);
+  line-height: 1.15;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bday-greeting-sun {
+  font-size: 1.45rem;
+}
+
+.bday-greeting-sub {
+  margin: 5px 0 0;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.bday-greeting-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bday-bell-wrap {
+  position: relative;
+}
+
+.bday-bell-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  position: relative;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.bday-bell-btn.is-on {
+  border-color: rgba(29, 155, 240, 0.38);
+}
+
+.bday-bell-dot {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f97316;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.bday-reminder-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 270px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  z-index: 1500;
+}
+
+.bday-rem-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  margin-bottom: 6px;
+}
+
+.bday-rem-pop-head span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.bday-rem-pop-desc {
+  margin: 0 0 10px;
+  font-size: 0.77rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.bday-rem-pop-warn {
+  margin: 0 0 10px;
+  font-size: 0.73rem;
+  color: #f59e0b;
+}
+
+.bday-rem-pop-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.bday-rem-toggle-btn {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-hi);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.bday-rem-toggle-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.bday-rem-test-btn {
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.bday-add-friend-top-btn {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, var(--accent, #1d9bf0) 0%, var(--accent-hover, #0284c7) 100%);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 14px rgba(29, 155, 240, 0.32);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.bday-add-friend-top-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+
+/* 2. Hero Card: BIRTHDAY TODAY */
+.bday-hero-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  padding: 18px;
+  border: 1px solid rgba(29, 155, 240, 0.22);
+  background:
+    radial-gradient(circle at 12% 18%, rgba(245, 158, 11, 0.14) 0%, transparent 42%),
+    radial-gradient(circle at 88% 20%, rgba(29, 155, 240, 0.16) 0%, transparent 46%),
+    radial-gradient(circle at 75% 88%, rgba(168, 85, 247, 0.11) 0%, transparent 45%),
+    var(--surface, #ffffff);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+[data-theme='dark'] .bday-hero-card {
+  border-color: rgba(56, 189, 248, 0.25);
+  background:
+    radial-gradient(circle at 12% 18%, rgba(245, 158, 11, 0.18) 0%, transparent 45%),
+    radial-gradient(circle at 88% 18%, rgba(29, 155, 240, 0.22) 0%, transparent 48%),
+    radial-gradient(circle at 78% 85%, rgba(99, 102, 241, 0.16) 0%, transparent 48%),
+    linear-gradient(180deg, #152033 0%, #111827 100%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
+}
+
+.bday-confetti {
+  position: absolute;
+  border-radius: 3px;
+  pointer-events: none;
+  opacity: 0.55;
+}
+.bday-confetti.c-1 {
+  width: 9px;
+  height: 5px;
+  background: #f59e0b;
+  top: 58px;
+  left: 34%;
+  transform: rotate(-22deg);
+}
+.bday-confetti.c-2 {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
+  top: 24px;
+  left: 62%;
+}
+.bday-confetti.c-3 {
+  width: 10px;
+  height: 5px;
+  background: #22c55e;
+  bottom: 84px;
+  left: 28%;
+  transform: rotate(28deg);
+}
+.bday-confetti.c-4 {
+  width: 8px;
+  height: 5px;
+  background: #f97316;
+  top: 84px;
+  right: 18px;
+  transform: rotate(-35deg);
+}
+
+.bday-hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bday-today-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #f97316 0%, #f59e0b 100%);
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.34);
+}
+
+.bday-today-badge.is-upcoming {
+  background: linear-gradient(135deg, var(--accent, #1d9bf0) 0%, #6366f1 100%);
+  box-shadow: 0 4px 14px rgba(29, 155, 240, 0.3);
+}
+
+.bday-hero-count-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bday-hero-count {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #d97706;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+[data-theme='dark'] .bday-hero-count {
+  color: #fbbf24;
+}
+
+.bday-hero-pager {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.bday-hero-pager button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.68rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bday-hero-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.bday-hero-avatar-ring {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  padding: 4px;
+  background: linear-gradient(135deg, #ffffff, rgba(29, 155, 240, 0.45), rgba(245, 158, 11, 0.5));
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+[data-theme='dark'] .bday-hero-avatar-ring {
+  background: linear-gradient(135deg, #38bdf8, #f59e0b);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.bday-hero-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  border: 2px solid var(--surface);
+}
+
+.bday-hero-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bday-hero-name {
+  margin: 0;
+  font-family: var(--font-display, 'Space Grotesk', sans-serif);
+  font-size: 1.48rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.bday-hero-age-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.bday-hero-age-line i {
+  color: #f59e0b;
+  font-size: 0.82rem;
+}
+
+.bday-hero-chips-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 1px;
+}
+
+.bday-rel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+[data-theme='dark'] .bday-rel-chip {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.bday-rel-chip i {
+  color: #f43f5e;
+}
+
+.bday-hero-status-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.bday-hero-status-tag.status-ready {
+  background: rgba(34, 197, 94, 0.16);
+  color: #16a34a;
+}
+[data-theme='dark'] .bday-hero-status-tag.status-ready {
+  color: #4ade80;
+}
+
+.bday-hero-status-tag.status-sent {
+  background: rgba(29, 155, 240, 0.18);
+  color: #0284c7;
+}
+[data-theme='dark'] .bday-hero-status-tag.status-sent {
+  color: #38bdf8;
+}
+
+.bday-hero-status-tag.status-empty {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+[data-theme='dark'] .bday-hero-status-tag.status-empty {
+  color: #fbbf24;
+}
+
+/* Saved Message Box */
+.bday-saved-msg-box {
+  margin-top: 4px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.15s ease;
+}
+
+[data-theme='dark'] .bday-saved-msg-box {
+  background: rgba(15, 23, 42, 0.68);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.bday-saved-msg-box:hover {
+  border-color: var(--accent);
+}
+
+.bday-saved-msg-label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.bday-saved-msg-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bday-saved-msg-text {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.42;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.bday-saved-msg-box.is-placeholder .bday-saved-msg-text {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.bday-saved-msg-edit-icon {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+/* Hero Primary Buttons Row */
+.bday-hero-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.bday-btn-send-now {
+  height: 46px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, var(--accent, #1d9bf0) 0%, var(--accent-hover, #0284c7) 100%);
+  color: #ffffff;
+  font-size: 0.93rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(29, 155, 240, 0.34);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.bday-btn-send-now.is-sent {
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+  box-shadow: 0 8px 20px rgba(22, 163, 74, 0.28);
+}
+
+.bday-btn-send-now:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+
+.bday-btn-edit-msg {
+  height: 46px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+[data-theme='dark'] .bday-btn-edit-msg {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+.bday-btn-edit-msg:hover {
+  border-color: var(--accent);
+}
+
+/* Hero Footer Row */
+.bday-hero-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
+  font-size: 0.77rem;
+}
+
+.bday-morning-meta-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bday-preview-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bday-preview-link:hover {
+  color: var(--accent);
+}
+
+.bday-hero-empty {
+  align-items: center;
+  text-align: center;
+  padding: 28px 20px;
+}
+
+.bday-empty-icon {
+  font-size: 2.4rem;
+}
+
+.bday-hero-empty h3 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.bday-hero-empty p {
+  margin: 0;
+  max-width: 380px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+/* 3. Section Blocks: COMING THIS WEEK & NEWS AND POLLS */
+.bday-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bday-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.bday-section-title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.bday-see-all-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--accent, #1d9bf0);
+  font-size: 0.84rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.bday-week-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
+}
+
+[data-theme='dark'] .bday-week-card {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.bday-week-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.bday-week-row:last-child {
+  border-bottom: none;
+}
+
+.bday-week-row:hover {
+  background: var(--surface-hi);
+}
+
+.bday-week-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.bday-week-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.bday-week-name {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bday-week-date {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bday-week-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+}
+
+.bday-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bday-status-pill.is-ready {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+}
+[data-theme='dark'] .bday-status-pill.is-ready {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}
+
+.bday-status-pill.is-empty {
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.bday-status-pill.is-sent {
+  background: rgba(29, 155, 240, 0.15);
+  color: #0284c7;
+}
+[data-theme='dark'] .bday-status-pill.is-sent {
+  color: #38bdf8;
+}
+
+.bday-week-chevron {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.bday-week-empty {
+  padding: 20px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.bday-inline-add-btn {
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+/* 4. NEWS AND POLLS 2-Card Grid */
+.bday-news-polls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bday-news-mini-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.bday-news-mini-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+
+.bday-news-thumb-wrap {
+  position: relative;
+  height: 112px;
+  overflow: hidden;
+}
+
+.bday-news-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bday-news-tag {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent, #1d9bf0);
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.bday-news-mini-body {
+  padding: 11px 12px 12px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bday-news-mini-title {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bday-news-mini-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.bday-poll-mini-card {
+  background: linear-gradient(
+    165deg,
+    rgba(29, 155, 240, 0.08) 0%,
+    rgba(99, 102, 241, 0.09) 100%
+  ), var(--surface);
+  border: 1px solid rgba(99, 102, 241, 0.22);
+  border-radius: 18px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bday-section-head-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bday-see-all-btn.is-polls-see-all {
+  color: #6366f1;
+}
+
+[data-theme='dark'] .bday-see-all-btn.is-polls-see-all {
+  color: #a5b4fc;
+}
+
+.bday-poll-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bday-poll-tag-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bday-poll-tag {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #6366f1;
+  color: #ffffff;
+  font-size: 0.63rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bday-poll-mini-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.bday-poll-mini-pager button {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.bday-poll-see-all-inline {
+  border: none;
+  background: rgba(99, 102, 241, 0.12);
+  color: #6366f1;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+[data-theme='dark'] .bday-poll-see-all-inline {
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.2);
+}
+
+.bday-poll-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.bday-poll-icon {
+  color: #6366f1;
+  font-size: 0.95rem;
+  padding-top: 2px;
+}
+
+.bday-poll-title {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.28;
+  color: var(--text);
+}
+
+.bday-poll-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bday-poll-opt-row {
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  display: grid;
+  grid-template-columns: 14px minmax(90px, 1.3fr) minmax(50px, 0.85fr) 32px;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+}
+
+.bday-poll-opt-row:hover .bday-poll-opt-label {
+  color: var(--accent, #1d9bf0);
+}
+
+.bday-poll-radio {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-muted);
+  display: inline-block;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.bday-poll-radio.checked {
+  border-color: var(--accent, #1d9bf0);
+  background: var(--accent, #1d9bf0);
+  box-shadow: 0 0 0 2px var(--surface) inset;
+}
+
+.bday-poll-opt-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bday-poll-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.16);
+  overflow: hidden;
+}
+
+.bday-poll-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent, #1d9bf0), #6366f1);
+  transition: width 0.3s ease;
+}
+
+.bday-poll-opt-pct {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.bday-poll-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+
+.bday-poll-foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bday-poll-next-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bday-poll-next-link:hover {
+  color: var(--text);
+}
+
+.bday-poll-vote-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--accent, #1d9bf0);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   LEFT-SIDEBAR COLLAPSIBLE BIRTHDAY WISHES DRAWER (HIDDEN BY DEFAULT)
+   ========================================================================== */
+.bday-left-sidebar-drawer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+}
+
+.bday-left-drawer-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+  background: rgba(148, 163, 184, 0.06);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.bday-left-drawer-toggle:hover {
+  border-color: rgba(29, 155, 240, 0.38);
+  background: rgba(29, 155, 240, 0.08);
+}
+
+.bday-left-drawer-icon {
+  font-size: 1.15rem;
+  flex-shrink: 0;
+}
+
+.bday-left-drawer-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bday-left-drawer-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+
+.bday-left-today-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+.bday-left-drawer-sub {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bday-left-drawer-chevron {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.bday-left-drawer-body {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(148, 163, 184, 0.05);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.15));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bday-left-friend-spotlight {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bday-left-friend-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.bday-left-friend-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.bday-left-friend-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bday-left-friend-meta strong {
+  font-size: 0.83rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bday-left-friend-meta span {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+}
+
+.bday-left-next-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.65rem;
+  cursor: pointer;
+}
+
+.bday-left-saved-quote {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  line-height: 1.38;
+  color: var(--text-muted);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.bday-left-saved-quote:hover {
+  border-color: var(--accent);
+}
+
+.bday-left-saved-quote i {
+  font-size: 0.68rem;
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+.bday-left-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bday-left-primary-btn {
+  flex: 1;
+  height: 31px;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent, #1d9bf0);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.bday-left-bell-btn {
+  width: 31px;
+  height: 31px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.bday-left-bell-btn.is-on {
+  color: var(--accent);
+  border-color: rgba(29, 155, 240, 0.4);
+}
+
+.bday-left-empty-box p {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.bday-left-upcoming-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.bday-left-upcoming-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.bday-left-upcoming-head button {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bday-left-upcoming-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bday-left-upcoming-row:hover {
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.bday-left-upcoming-row img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.bday-left-upcoming-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bday-left-upcoming-info strong {
+  font-size: 0.76rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bday-left-upcoming-info span {
+  font-size: 0.67rem;
+  color: var(--text-muted);
+}
+
+.bday-left-footer-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.bday-left-settings-link,
+.bday-left-hide-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bday-left-settings-link {
+  color: var(--accent);
+}
+
+.bday-left-hide-link {
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   "SEE ALL" MULTI-POLLS MODAL STYLES
+   ========================================================================== */
+.bday-all-polls-modal {
+  width: min(640px, 100%);
+  max-height: 90dvh;
+}
+
+.bday-create-poll-toggle-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(99, 102, 241, 0.4);
+  background: rgba(99, 102, 241, 0.14);
+  color: #6366f1;
+  font-size: 0.76rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+[data-theme='dark'] .bday-create-poll-toggle-btn {
+  color: #a5b4fc;
+}
+
+.bday-polls-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bday-polls-filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.bday-polls-filter-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bday-polls-filter-chip.active {
+  background: var(--accent, #1d9bf0);
+  border-color: var(--accent, #1d9bf0);
+  color: #ffffff;
+}
+
+.bday-new-poll-form {
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  background: rgba(99, 102, 241, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bday-new-poll-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+}
+
+.bday-new-poll-head select {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.bday-new-poll-opts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bday-new-poll-opt-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bday-remove-opt-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.bday-new-poll-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bday-add-opt-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent, #1d9bf0);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bday-all-polls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bday-full-poll-card {
+  padding: 15px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-hi);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bday-full-poll-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bday-full-poll-by {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+.bday-full-poll-context {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.bday-full-poll-question {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  line-height: 1.32;
+  color: var(--text);
+}
+
+.bday-full-poll-options {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bday-full-poll-opt {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease;
+}
+
+.bday-full-poll-opt:hover,
+.bday-full-poll-opt.is-selected {
+  border-color: var(--accent, #1d9bf0);
+}
+
+.bday-full-poll-opt-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(
+    90deg,
+    rgba(29, 155, 240, 0.16),
+    rgba(99, 102, 241, 0.18)
+  );
+  transition: width 0.3s ease;
+  pointer-events: none;
+}
+
+.bday-full-poll-opt-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bday-full-poll-opt-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.bday-full-poll-opt-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.bday-full-poll-opt-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bday-full-poll-opt-stats small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.bday-full-poll-opt-stats strong {
+  font-size: 0.8rem;
+  color: var(--text);
+  min-width: 34px;
+  text-align: right;
+}
+
+.bday-full-poll-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+
+/* ==========================================================================
+   MODALS / BOTTOM SHEETS (Add Friend, Ready Messages, Send Sheet, Wall Loop)
+   ========================================================================== */
+
+.bday-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 11500;
+  background: rgba(8, 13, 23, 0.66);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.bday-sheet-card {
+  width: min(520px, 100%);
+  max-height: 88dvh;
+  background: var(--surface, #ffffff);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.bday-wall-modal {
+  width: min(560px, 100%);
+}
+
+.bday-sheet-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bday-sheet-header h3 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+}
+
+.bday-sheet-header p {
+  margin: 3px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.bday-sheet-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface-hi);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bday-sheet-body {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bday-field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.bday-input,
+.bday-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-hi);
+  color: var(--text);
+  font-size: 16px; /* Prevents iOS auto-zoom */
+  font-family: inherit;
+  outline: none;
+}
+
+.bday-input:focus,
+.bday-textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.bday-date-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 0.8fr 1fr;
+  gap: 8px;
+}
+
+.bday-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.bday-ready-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bday-ready-chips-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bday-ready-chip {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-hi);
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.38;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.bday-ready-chip:hover,
+.bday-ready-chip.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.bday-sheet-footer-btns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.bday-btn-primary-full {
+  flex: 1;
+  height: 44px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, var(--accent, #1d9bf0) 0%, var(--accent-hover, #0284c7) 100%);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.bday-btn-secondary {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-hi);
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bday-btn-danger-ghost {
+  height: 44px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  font-size: 0.84rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Send Options Stack */
+.bday-send-preview-quote {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-hi);
+  border-left: 3px solid var(--accent);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.bday-send-options-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bday-send-option-btn {
+  width: 100%;
+  padding: 13px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-hi);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.bday-send-option-btn.is-primary {
+  border-color: rgba(29, 155, 240, 0.48);
+  background: var(--accent-soft);
+}
+
+.bday-send-option-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+}
+
+.bday-send-opt-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.bday-send-opt-icon.is-sms {
+  background: #22c55e;
+}
+
+.bday-send-opt-icon.is-share {
+  background: #f59e0b;
+}
+
+.bday-send-opt-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bday-send-opt-copy strong {
+  font-size: 0.9rem;
+}
+
+.bday-send-opt-copy small {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+/* Birthday Wall & Reply Loop */
+.bday-wall-head-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bday-wall-head-profile img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.bday-wall-unsent-banner {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(29, 155, 240, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bday-wall-unsent-banner strong {
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+.bday-wall-unsent-banner p {
+  margin: 3px 0 0;
+  font-size: 0.83rem;
+}
+
+.bday-wall-post-now-btn {
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bday-wall-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bday-wall-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+.bday-wall-item {
+  padding: 13px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-hi);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bday-wall-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+}
+
+.bday-wall-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #f59e0b;
+}
+
+.bday-wall-msg {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.44;
+}
+
+.bday-wall-thankyou-box {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border-left: 3px solid #22c55e;
+}
+
+.bday-wall-ty-author {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #16a34a;
+}
+
+.bday-wall-thankyou-box p {
+  margin: 3px 0 0;
+  font-size: 0.83rem;
+}
+
+.bday-say-thanks-btn {
+  align-self: flex-start;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bday-wall-quick-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bday-wall-qr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bday-wall-qr-chips button {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.75rem;
+}
+
+.bday-wall-qr-custom {
+  display: flex;
+  gap: 6px;
+}
+
+.bday-small-send-btn {
+  padding: 0 14px;
+  border-radius: 12px;
+  border: none;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bday-wall-add-form {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bday-wall-add-row {
+  display: grid;
+  grid-template-columns: 125px 1fr auto;
+  gap: 6px;
+}
+
+/* Mobile Responsive Refinements matching attached phone layout */
+@media (max-width: 640px) {
+  .bday-greeting-title {
+    font-size: 1.52rem;
+  }
+
+  .bday-greeting-sub {
+    font-size: 0.8rem;
+  }
+
+  .bday-add-friend-top-btn span {
+    display: none;
+  }
+
+  .bday-add-friend-top-btn {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .bday-hero-card {
+    padding: 15px;
+    border-radius: 22px;
+  }
+
+  .bday-hero-main {
+    gap: 13px;
+  }
+
+  .bday-hero-avatar-ring {
+    width: 92px;
+    height: 92px;
+  }
+
+  .bday-hero-name {
+    font-size: 1.28rem;
+  }
+
+  .bday-news-polls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .bday-news-thumb-wrap {
+    height: 92px;
+  }
+
+  .bday-news-mini-title,
+  .bday-poll-title {
+    font-size: 0.8rem;
+  }
+
+  .bday-poll-opt-row {
+    grid-template-columns: 12px 46px 1fr 28px;
+    gap: 4px;
+  }
+
+  .bday-sheet-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .bday-sheet-card {
+    width: 100%;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    max-height: 90dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .bday-two-col,
+  .bday-wall-add-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 370px) {
+  .bday-hero-main {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .bday-hero-age-line,
+  .bday-hero-chips-row {
+    justify-content: center;
+  }
+
+  .bday-saved-msg-box {
+    text-align: left;
+    width: 100%;
+  }
+
+  .bday-news-polls-grid {
+    grid-template-columns: 1fr;
+  }
+}

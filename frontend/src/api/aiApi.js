@@ -1,4 +1,15 @@
 import api from './axios.js';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import firebaseApp from '../firebase.js';
+
+const functions = getFunctions(firebaseApp, 'us-central1');
+if (
+  import.meta.env.DEV &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+) {
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+}
+const askGioAiWithGenkit = httpsCallable(functions, 'askGioAi');
 
 /**
  * Ask GioAI a question or request linguistic / conversational assistance.
@@ -29,7 +40,27 @@ export async function askAiQuestion(question, context = '', language = 'en', his
     ? `Context: "${context}"\nQuestion: ${trimmed}`
     : trimmed;
 
-  // 1. Primary Real AI: POST to Pollinations (OpenAI GPT-4o-mini)
+  // 1. Primary AI: Genkit flow deployed with Firebase Functions.
+  try {
+    const response = await askGioAiWithGenkit({
+      question: trimmed,
+      context: context || '',
+      language: lang,
+    });
+    const result = response.data;
+    if (result?.answer?.trim()) {
+      return {
+        answer: cleanShortAiAnswer(result.answer),
+        model: result.model || 'GioAI',
+        success: true,
+      };
+    }
+    throw new Error('Genkit returned an empty answer.');
+  } catch (err) {
+    console.warn('[GioAI] Genkit call failed, trying existing providers:', err?.message);
+  }
+
+  // 2. Fallback: existing Pollinations provider.
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller ? setTimeout(() => controller.abort(), 7000) : null;
@@ -68,7 +99,7 @@ export async function askAiQuestion(question, context = '', language = 'en', his
     console.warn('[GioAI] Tier 1 OpenAI call failed, trying Mistral:', err?.message);
   }
 
-  // 2. Secondary Real AI: POST to Pollinations (Mistral AI engine)
+  // 3. Secondary fallback: Pollinations Mistral AI engine.
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller ? setTimeout(() => controller.abort(), 7000) : null;
@@ -106,7 +137,7 @@ export async function askAiQuestion(question, context = '', language = 'en', his
     console.warn('[GioAI] Tier 2 Mistral call failed, trying Backend:', err?.message);
   }
 
-  // 3. Tertiary Real AI: Spring Boot Backend (/api/ai/ask)
+  // 4. Tertiary fallback: Spring Boot Backend (/api/ai/ask).
   try {
     const backendRes = await api.post('/api/ai/ask', {
       question: trimmed,
@@ -125,7 +156,7 @@ export async function askAiQuestion(question, context = '', language = 'en', his
     console.warn('[GioAI] Backend call failed, trying direct GET:', backendErr?.message);
   }
 
-  // 4. Quaternary Real AI: Direct short GET query
+  // 5. Quaternary fallback: direct short GET query.
   try {
     const shortPrompt = encodeURIComponent(`Answer in 1 short sentence: ${trimmed}`);
     const getRes = await fetch(`https://text.pollinations.ai/${shortPrompt}?model=openai`);
@@ -144,7 +175,7 @@ export async function askAiQuestion(question, context = '', language = 'en', his
     console.warn('[GioAI] Direct GET failed:', getErr?.message);
   }
 
-  // 5. Offline Fallback
+  // 6. Offline fallback.
   return {
     answer: getConciseFallback(trimmed, context),
     model: 'GioAI Assistant',

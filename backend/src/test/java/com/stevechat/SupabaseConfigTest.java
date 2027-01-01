@@ -58,6 +58,18 @@ class SupabaseConfigTest {
             // 3. Never returns the searching user themselves
             assertFalse(userRepo.searchUsers(searcher.getId(), "searcher@giostex.test").stream()
                     .anyMatch(u -> u.getId().equals(searcher.getId())));
+
+            // 4. Open member discovery returns registered people with public-safe profile (no leaked email/birthday)
+            var userController = ctx.getBean(com.stevechat.controller.UserController.class);
+            var authToken = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                    searcher.getUsername(), null, java.util.List.of()
+            );
+            var discovered = userController.discoverRegisteredUsers(false, 20, authToken);
+            assertTrue(discovered.stream().anyMatch(d -> d.getId().equals(savedTarget.getId())));
+            var discoveredTarget = discovered.stream().filter(d -> d.getId().equals(savedTarget.getId())).findFirst().orElseThrow();
+            assertNull(discoveredTarget.getEmail(), "Public discovery must keep email private");
+            assertNull(discoveredTarget.getBirthDate(), "Public discovery must keep birthday private");
+            assertEquals("NONE", discoveredTarget.getRelationshipStatus());
         }
     }
 

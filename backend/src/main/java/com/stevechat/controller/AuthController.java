@@ -5,6 +5,7 @@ import com.stevechat.dto.AuthRequest;
 import com.stevechat.dto.AuthResponse;
 import com.stevechat.dto.GoogleAuthRequest;
 import com.stevechat.dto.RegisterRequest;
+import com.stevechat.dto.UserDto;
 import com.stevechat.entity.DeletedAccount;
 import com.stevechat.entity.User;
 import com.stevechat.repository.DeletedAccountRepository;
@@ -16,6 +17,7 @@ import com.stevechat.service.SupabaseService;
 import io.jsonwebtoken.Claims;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -39,6 +41,7 @@ public class AuthController {
     private final PasswordRecoveryService passwordRecoveryService;
     private final SupabaseService supabaseService;
     private final FirebaseTokenVerifierService firebaseTokenVerifierService;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Autowired
     public AuthController(UserRepository userRepository,
@@ -49,7 +52,8 @@ public class AuthController {
                           DeletedAccountRepository deletedAccountRepository,
                           PasswordRecoveryService passwordRecoveryService,
                           SupabaseService supabaseService,
-                          FirebaseTokenVerifierService firebaseTokenVerifierService) {
+                          FirebaseTokenVerifierService firebaseTokenVerifierService,
+                          SimpMessagingTemplate messagingTemplate) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
@@ -59,6 +63,20 @@ public class AuthController {
         this.passwordRecoveryService = passwordRecoveryService;
         this.supabaseService = supabaseService;
         this.firebaseTokenVerifierService = firebaseTokenVerifierService;
+        this.messagingTemplate = messagingTemplate;
+    }
+
+    private void broadcastNewRegisteredUser(User newUser) {
+        if (messagingTemplate == null || newUser == null || newUser.getId() == null) return;
+        try {
+            UserDto publicDto = UserDto.forPublic(newUser);
+            publicDto.setNewMember(true);
+            publicDto.setRelationshipStatus("NONE");
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("type", "NEW_USER_REGISTERED");
+            payload.put("user", publicDto);
+            messagingTemplate.convertAndSend("/topic/users.registered", payload);
+        } catch (Exception ignored) {}
     }
 
     @GetMapping({"/health", "/status"})
@@ -88,6 +106,7 @@ public class AuthController {
         String cleanEmail = email.trim().toLowerCase();
 
         User user = userRepository.findByEmail(cleanEmail).orElse(null);
+        boolean isBrandNewFirebaseUser = (user == null);
         if (user == null) {
             String name = claims.get("name", String.class);
             String baseUsername = (name != null && !name.isBlank())
@@ -114,6 +133,9 @@ public class AuthController {
 
         user.setLastSeen(LocalDateTime.now());
         user = userRepository.save(user);
+        if (isBrandNewFirebaseUser) {
+            broadcastNewRegisteredUser(user);
+        }
 
         String token = jwtUtil.generateToken(user.getUsername());
         AuthResponse authResponse = new AuthResponse(token, user.getId(), user.getUsername(), user.getAvatarUrl(), user.getEmail(), user.getAuthProvider());
@@ -212,6 +234,7 @@ public class AuthController {
             user.setPreviouslyDeleted(wasDeleted);
             user.setAuthProvider("supabase");
             user = userRepository.save(user);
+            broadcastNewRegisteredUser(user);
         } else {
             user.setLastSeen(LocalDateTime.now());
             user = userRepository.save(user);
@@ -361,7 +384,8 @@ public class AuthController {
 
         user.setAutoTranslate(true);
         user.setPreviouslyDeleted(wasDeleted);
-        userRepository.save(user);
+        user = userRepository.save(user);
+        broadcastNewRegisteredUser(user);
 
         String token = jwtUtil.generateToken(user.getUsername());
         AuthResponse authResponse = new AuthResponse(token, user.getId(), user.getUsername(), user.getAvatarUrl(), user.getEmail(), user.getAuthProvider());
@@ -484,6 +508,7 @@ public class AuthController {
             user.setPreviouslyDeleted(wasDeleted);
             user.setAuthProvider("google");
             user = userRepository.save(user);
+            broadcastNewRegisteredUser(user);
         } else {
             String photoUrl = request.getPhotoUrl() != null ? request.getPhotoUrl().trim() : null;
             if (photoUrl != null && photoUrl.length() > 2000) {

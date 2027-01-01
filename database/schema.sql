@@ -59,3 +59,29 @@ CREATE TABLE deleted_accounts (
 
 CREATE INDEX idx_deleted_accounts_email ON deleted_accounts(email);
 CREATE INDEX idx_deleted_accounts_username ON deleted_accounts(username);
+
+-- Editorial & curated news articles with Supabase Storage image metadata
+CREATE TABLE news (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,   -- Postgres: GENERATED ALWAYS AS IDENTITY
+    slug            VARCHAR(200) NOT NULL UNIQUE,
+    title           VARCHAR(300) NOT NULL,
+    hook            VARCHAR(380),
+    body            TEXT,
+    badge           VARCHAR(40)  NOT NULL DEFAULT 'Community',
+    image_url       VARCHAR(2048),
+    image_alt       VARCHAR(400),
+    aspect_ratio    VARCHAR(16)  DEFAULT '16:9',
+    image_caption   VARCHAR(400),
+    source          VARCHAR(120) DEFAULT 'GioStex Newsroom',
+    author_name     VARCHAR(120) DEFAULT 'GioStex Team',
+    author_id       BIGINT,
+    external_url    VARCHAR(2048),
+    country         VARCHAR(16)  DEFAULT 'ALL',
+    likes           INT          DEFAULT 128,
+    reposts         INT          DEFAULT 34,
+    published_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_news_slug ON news(slug);
+CREATE INDEX idx_news_published_at ON news(published_at DESC);
